@@ -782,7 +782,6 @@ void HistoryInner::autoAdvanceNextChannel() {
 	Ui::PostponeCall(crl::guard(this, [=] {
 		auto params = Window::SectionShow(
 			Window::SectionShow::Way::ClearStack);
-		params.slideFromBottom = true;
 		controller->showPeerHistory(target, params);
 	}));
 }
@@ -806,7 +805,6 @@ void HistoryInner::autoAdvancePreviousChannel() {
 	Ui::PostponeCall(crl::guard(this, [=] {
 		auto params = Window::SectionShow(
 			Window::SectionShow::Way::ClearStack);
-		params.slideFromBottom = true;
 		// AyuGram: land on the newest message of the previous chat. The
 		// default target ("first unread") would open somewhere in the middle
 		// of a chat with unread posts, and the user asked for the last

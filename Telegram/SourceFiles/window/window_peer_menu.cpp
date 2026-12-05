@@ -3032,598 +3032,172 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		std::shared_ptr<ChatHelpers::Show> show,
 		Data::ForwardDraft &&draft,
 		Fn<void()> &&successCallback) {
+	struct ShareData {
+		ShareData(not_null<PeerData*> peer, Data::ForwardDraft &&fwdDraft, FnMut<void()> &&callback)
+		: peer(peer)
+		, draft(std::move(fwdDraft))
+		, submitCallback(std::move(callback)) {
+		}
+		not_null<PeerData*> peer;
+		Data::ForwardDraft draft;
+		int requestsLeft = 0;
+		FnMut<void()> submitCallback;
+	};
 	const auto session = &show->session();
 	const auto owner = &session->data();
-	const auto itemsList = owner->idsToItems(draft.ids);
-	const auto msgIds = owner->itemsToIds(itemsList);
-	const auto sendersCount = ItemsForwardSendersCount(itemsList);
-	const auto captionsCount = ItemsForwardCaptionsCount(itemsList);
-	const auto hasRichPage = HistoryView::Controls::HasRichPage(itemsList);
-	const auto hasOnlyForcedForwardedInfo = !captionsCount
-		&& HistoryView::Controls::HasOnlyForcedForwardedInfo(itemsList);
-	const auto showForwardOptions = !hasOnlyForcedForwardedInfo
-		&& (!hasRichPage
-			|| HistoryView::Controls::CanHideForwardAuthor(session, itemsList));
-	draft.options = HistoryView::Controls::NormalizeForwardOptions(
-		session,
-		itemsList,
-		draft.options);
-	if (msgIds.empty()) {
+	const auto firstItem = owner->message(draft.ids.empty() ? FullMsgId() : draft.ids[0]);
+	if (!firstItem) {
 		return nullptr;
 	}
-
-	class ListBox final : public PeerListBox {
-	public:
-		ListBox(
-			QWidget *parent,
-			std::unique_ptr<PeerListController> controller,
-			Fn<void(not_null<ListBox*>)> init)
-		: PeerListBox(
-			parent,
-			std::move(controller),
-			[=](not_null<PeerListBox*> box) {
-				init(static_cast<ListBox*>(box.get()));
-			}) {
+	const auto history = firstItem->history();
+	const auto topicRootId = history->topicRootId();
+	const auto items = owner->idsToItems(draft.ids);
+	const auto sendersCount = ItemsForwardSendersCount(items);
+	const auto captionsCount = ItemsForwardCaptionsCount(items);
+	const auto hasOnlyForcedForwardedInfo = captionsCount
+		? false
+		: ranges::all_of(items, [](auto item) {
+			return item->media() && item->media()->forceForwardedInfo();
+		});
+	const auto isGame = firstItem->getMessageBot()
+		&& firstItem->media()
+		&& (firstItem->media()->game() != nullptr);
+	const auto canCopyLink = [=] {
+		if (draft.ids.size() > 10) {
+			return false;
 		}
-
-		void setBottomSkip(int bottomSkip) {
-			PeerListBox::setInnerBottomSkip(bottomSkip);
-		}
-
-		[[nodiscard]] rpl::producer<> focusRequests() const {
-			return _focusRequests.events();
-		}
-
-		[[nodiscard]] Data::ForwardOptions forwardOptionsData() const {
-			return (_forwardOptions.captionsCount
-					&& _forwardOptions.dropCaptions)
-				? Data::ForwardOptions::NoNamesAndCaptions
-				: _forwardOptions.dropNames
-				? Data::ForwardOptions::NoSenderNames
-				: Data::ForwardOptions::PreserveInfo;
-		}
-		[[nodiscard]] Ui::ForwardOptions forwardOptions() const {
-			return _forwardOptions;
-		}
-		void setForwardOptions(Ui::ForwardOptions forwardOptions) {
-			_forwardOptions = forwardOptions;
-		}
-
-		not_null<PeerListContent*> peerListContent() const {
-			return PeerListBox::content();
-		}
-
-		void setFilterId(FilterId filterId) {
-			_filterId = filterId;
-		}
-		[[nodiscard]] FilterId filterId() const {
-			return _filterId;
-		}
-
-	private:
-		rpl::event_stream<> _focusRequests;
-		Ui::ForwardOptions _forwardOptions;
-		FilterId _filterId = 0;
-
-	};
-
-	class Controller final : public ChooseRecipientBoxController {
-	public:
-		using Chosen = not_null<Data::Thread*>;
-
-		Controller(not_null<Main::Session*> session)
-		: ChooseRecipientBoxController({
-			.session = session,
-			.callback = [=](Chosen thread) {
-				_singleChosen.fire_copy(thread);
-			},
-			.moneyRestrictionError = WriteMoneyRestrictionError,
-		}) {
-		}
-
-		std::unique_ptr<PeerListRow> createRestoredRow(
-				not_null<PeerData*> peer) override final {
-			return ChooseRecipientBoxController::createRow(
-				peer->owner().history(peer));
-		}
-
-		using PeerListController::setSearchNoResultsText;
-
-		void rowClicked(not_null<PeerListRow*> row) override final {
-			const auto count = delegate()->peerListSelectedRowsCount();
-			const auto forum = row->peer()->isForum();
-			const auto monoforum = row->peer()->isMonoforum();
-			const auto community = JoinedCommunityChats(row->peer());
-			if (showLockedError(row)
-				|| (count && (forum || monoforum || community))) {
-				return;
-			} else if (base::IsCtrlPressed()
-				|| base::IsShiftPressed()
-				|| !(forum || monoforum || community)) {
-				// AyuGram-changed: a plain click adds the peer to the
-				// selection instead of opening the chat right away, the
-				// forward is confirmed with the send button of the box.
-				delegate()->peerListSetRowChecked(row, !row->checked());
-				_selectionChanges.fire({});
-			} else {
-				ChooseRecipientBoxController::rowClicked(row);
+		const auto groupId = firstItem->groupId();
+		for (const auto &item : items) {
+			if (groupId != item->groupId()) {
+				return false;
 			}
 		}
-
-		base::unique_qptr<Ui::PopupMenu> rowContextMenu(
-				QWidget *parent,
-				not_null<PeerListRow*> row) override final {
-			if (!row->checked()
-				&& !row->peer()->isForum()
-				&& !row->peer()->isMonoforum()
-				&& !JoinedCommunityChats(row->peer())) {
-				auto menu = base::make_unique_q<Ui::PopupMenu>(
-					parent,
-					st::popupMenuWithIcons);
-				menu->addAction(tr::lng_bot_choose_chat(tr::now), [=] {
-					delegate()->peerListSetRowChecked(row, true);
-					_selectionChanges.fire({});
-				}, &st::menuIconSelect);
-				return menu;
-			}
-			return nullptr;
-		}
-
-		[[nodiscard]] rpl::producer<> selectionChanges() const {
-			return _selectionChanges.events_starting_with({});
-		}
-		[[nodiscard]] bool hasSelected() const {
-			return delegate()->peerListSelectedRowsCount() > 0;
-		}
-
-		[[nodiscard]] rpl::producer<Chosen> singleChosen() const{
-			return _singleChosen.events();
-		}
-
-	private:
-		rpl::event_stream<Chosen> _singleChosen;
-		rpl::event_stream<> _selectionChanges;
-
-	};
-
-	struct State {
-		not_null<ListBox*> box;
-		not_null<Controller*> controller;
-		base::unique_qptr<Ui::PopupMenu> menu;
-		Fn<void(Api::SendOptions options)> submit;
-		rpl::variable<int> starsToSend;
-		Fn<void()> refreshStarsToSend;
-		rpl::lifetime submitLifetime;
-		Data::GroupingOptions groupOptions = Data::GroupingOptions::GroupAsIs;
-	};
-
-	const auto applyFilter = [=](not_null<ListBox*> box, FilterId id) {
-		box->scrollToY(0);
-		auto &filters = session->data().chatsFilters();
-		const auto &list = filters.list();
-		if (list.size() <= 1) {
-			return;
-		}
-		if (box->filterId() == id) {
-			return;
-		}
-		box->setFilterId(id);
-
-		using SavedState = PeerListController::SavedStateBase;
-		auto state = std::make_unique<PeerListState>();
-		state->controllerState = std::make_unique<SavedState>();
-
-		const auto addList = [&](auto chats) {
-			for (const auto &row : chats->all()) {
-				if (const auto history = row->history()) {
-					state->list.push_back(history->peer);
+		return (firstItem->hasDirectLink() || isGame);
+	}();
+	const auto data = std::make_shared<ShareData>(
+		history->peer,
+		std::move(draft),
+		std::move(successCallback));
+	auto copyCallback = [=]() {
+		if (const auto item = owner->message(data->draft.ids[0])) {
+			if (item->hasDirectLink()) {
+				HistoryView::CopyPostLink(
+					show,
+					item->fullId(),
+					HistoryView::Context::History);
+			} else if (const auto bot = item->getMessageBot()) {
+				if (const auto media = item->media()) {
+					if (const auto game = media->game()) {
+						const auto link = session->createInternalLinkFull(
+							bot->username()
+							+ qsl("?game=")
+							+ game->shortName);
+						QGuiApplication::clipboard()->setText(link);
+						Ui::Toast::Show(tr::lng_share_game_link_copied(tr::now));
+					}
 				}
 			}
-		};
-
-		if (!id) {
-			state->list.push_back(session->user());
-			addList(session->data().chatsList()->indexed());
-			const auto folderId = Data::Folder::kId;
-			if (const auto folder = session->data().folderLoaded(folderId)) {
-				addList(folder->chatsList()->indexed());
-			}
-			addList(session->data().contactsNoChatsList());
-		} else {
-			addList(session->data().chatsFilters().chatsList(id)->indexed());
 		}
-		box->peerListContent()->restoreState(std::move(state));
 	};
+	auto submitCallback = [=](
+			std::vector<not_null<Data::Thread*>> &&result,
+			Fn<bool()> checkPaid,
+			TextWithTags &&comment,
+			Api::SendOptions options,
+			Data::ForwardOptions forwardOptions,
+			Data::GroupingOptions groupOptions) {
+		if (data->requestsLeft > 0) {
+			return; // Share clicked already.
+		}
+		auto items = owner->idsToItems(data->draft.ids);
+		if (items.empty() || result.empty()) {
+			return;
+		}
 
-	const auto state = [&] {
-		auto controller = std::make_unique<Controller>(session);
-		const auto controllerRaw = controller.get();
-		auto init = [=](not_null<ListBox*> box) {
-			controllerRaw->setSearchNoResultsText(
-				tr::lng_bot_chats_not_found(tr::now));
-			const auto lastFilterId = box->lifetime().make_state<FilterId>(0);
-			const auto chatsFilters = Ui::AddChatFiltersTabsStrip(
-				box,
-				session,
-				[=](FilterId id) {
-					*lastFilterId = id;
-					applyFilter(box, id);
-				},
-				Window::GifPauseReason::Layer,
-				nullptr,
-				false,
-				true);
-			chatsFilters->lower();
-			rpl::combine(
-				chatsFilters->heightValue(),
-				rpl::producer<bool>([=](auto consumer) {
-					auto lifetime = rpl::lifetime();
-					consumer.put_next(false);
-					box->appendQueryChangedCallback([=](const QString &q) {
-						const auto hasQuery = !q.isEmpty();
-						applyFilter(box, hasQuery ? 0 : (*lastFilterId));
-						consumer.put_next_copy(hasQuery);
+		const auto error = [&] {
+			for (const auto &thread : result) {
+				const auto error = GetErrorForSending(
+					thread,
+					{
+						.topicRootId = topicRootId,
+						.forward = &items,
+						.ignoreSlowmodeCountdown = false,
+						.isUnquotedForward = (forwardOptions != Data::ForwardOptions::PreserveInfo),
 					});
-					return lifetime;
-				})
-			) | rpl::on_next([box](int h, bool hasQuery) {
-				box->setAddedTopScrollSkip(hasQuery ? 0 : h);
-			}, box->lifetime());
-			box->multiSelectHeightValue() | rpl::on_next([=](int h) {
-				chatsFilters->moveToLeft(0, h);
-			}, chatsFilters->lifetime());
+				if (error) {
+					return std::make_pair(error, thread);
+				}
+			}
+			return std::make_pair(Data::SendError(), result.front());
+		}();
+		if (error.first) {
+			auto text = TextWithEntities();
+			if (result.size() > 1) {
+				text.append(
+					Ui::Text::Bold(error.second->peer()->name())
+				).append("\n\n");
+			}
+			text.append(error.first.text);
+			Ui::show(
+				Ui::MakeInformBox(text),
+				Ui::LayerOption::KeepOther);
+			return;
+		}
+
+		const auto checkAndClose = [=] {
+			data->requestsLeft--;
+			if (!data->requestsLeft) {
+				Ui::Toast::Show(tr::lng_share_done(tr::now));
+				Ui::hideLayer();
+			}
 		};
-		auto box = Box<ListBox>(std::move(controller), std::move(init));
-		const auto boxRaw = box.data();
-		boxRaw->setForwardOptions({
+		auto &api = session->api();
+
+		data->draft.options = forwardOptions;
+		data->draft.groupOptions = groupOptions;
+
+		for (const auto &thread : result) {
+			auto action = Api::SendAction(thread);
+			action.options = options;
+			action.clearDraft = false;
+
+			if (!comment.text.isEmpty()) {
+				auto message = ApiWrap::MessageToSend(action);
+				message.textWithTags = comment;
+				api.sendMessage(std::move(message));
+			}
+
+			data->requestsLeft++;
+			auto resolved = history->resolveForwardDraft(data->draft);
+
+			api.forwardMessages(std::move(resolved), action, [=] {
+				checkAndClose();
+			});
+		}
+		if (data->submitCallback) {
+			data->submitCallback();
+		}
+	};
+	auto filterCallback = [](not_null<Data::Thread*> thread) {
+		return Data::CanSendTexts(thread);
+	};
+	auto copyLinkCallbackFn = canCopyLink
+		? Fn<void()>(std::move(copyCallback))
+		: Fn<void()>();
+	auto box = Box<ShareBox>(ShareBox::Descriptor{
+		.session = session,
+		.copyCallback = std::move(copyLinkCallbackFn),
+		.submitCallback = std::move(submitCallback),
+		.filterCallback = std::move(filterCallback),
+		.forwardOptions = {
 			.sendersCount = sendersCount,
 			.captionsCount = captionsCount,
-			.dropNames = (draft.options != Data::ForwardOptions::PreserveInfo),
-			.dropCaptions = (draft.options
-				== Data::ForwardOptions::NoNamesAndCaptions),
-		});
-		show->showBox(std::move(box));
-		auto state = State{ boxRaw, controllerRaw };
-		// AyuGram-changed: the forward draft already carries the saved
-		// grouping mode, so this box starts with the same mode as the
-		// persistent defaults of the share box.
-		state.groupOptions = draft.groupOptions;
-		return boxRaw->lifetime().make_state<State>(std::move(state));
-	}();
-
-	{ // Chosen a single.
-		auto chosen = [show, draft = std::move(draft)](
-				not_null<Data::Thread*> thread) mutable {
-			const auto peer = thread->peer();
-			if (peer->isSelf()
-				&& !draft.ids.empty()
-				&& draft.ids.front().peer != peer->id) {
-				ForwardToSelf(show, draft);
-				return true;
-			}
-			const auto id = SeparateId(
-				((peer->isForum() && !peer->useSubsectionTabs())
-					? SeparateType::Forum
-					: SeparateType::Chat),
-				thread);
-			auto controller = Core::App().windowFor(id);
-			if (!controller) {
-				return false;
-			}
-			if (controller->maybeSession() != &peer->session()) {
-				controller = Core::App().ensureSeparateWindowFor(id);
-				if (controller->maybeSession() != &peer->session()) {
-					return false;
-				}
-			}
-			const auto content = controller->sessionController()->content();
-			return content->setForwardDraft(thread, std::move(draft));
-		};
-		auto callback = [=, chosen = std::move(chosen)](
-				Controller::Chosen thread) mutable {
-			const auto weak = base::make_weak(state->box);
-			if (!chosen(thread)) {
-				return;
-			} else if (const auto strong = weak.get()) {
-				strong->closeBox();
-			}
-			if (successCallback) {
-				successCallback();
-			}
-		};
-		state->controller->singleChosen(
-		) | rpl::on_next(std::move(callback), state->box->lifetime());
-	}
-
-	const auto comment = Ui::CreateChild<Ui::SlideWrap<Ui::InputField>>(
-		state->box.get(),
-		object_ptr<Ui::InputField>(
-			state->box,
-			st::shareComment,
-			Ui::InputField::Mode::MultiLine,
-			tr::lng_photos_comment()),
-		st::shareCommentPadding);
-
-	const auto history = session->data().message(msgIds.front())->history();
-	const auto send = ShareBox::DefaultForwardCallback(
-		show,
-		history,
-		msgIds);
-	const auto countMessages = ShareBox::DefaultForwardCountMessages(
-		history,
-		msgIds);
-
-	const auto weak = base::make_weak(state->box);
-	const auto field = comment->entity();
-	state->submit = [=](Api::SendOptions options) {
-		const auto peers = state->box->collectSelectedRows();
-		auto comment = field->getTextWithAppliedMarkdown();
-		const auto checkPaid = [=] {
-			const auto withPaymentApproved = crl::guard(weak, [=](
-					int approved) {
-				auto copy = options;
-				copy.starsApproved = approved;
-				if (const auto onstack = state->submit) {
-					onstack(copy);
-				}
-			});
-
-			const auto alreadyApproved = options.starsApproved;
-			const auto messagesCount = countMessages(comment);
-			auto paid = std::vector<not_null<PeerData*>>();
-			auto waiting = base::flat_set<not_null<PeerData*>>();
-			auto totalStars = 0;
-			for (const auto &peer : peers) {
-				const auto details = ComputePaymentDetails(
-					peer,
-					messagesCount);
-				if (!details) {
-					waiting.emplace(peer);
-				} else if (details->stars > 0) {
-					totalStars += details->stars;
-					paid.push_back(peer);
-				}
-			}
-			if (!waiting.empty()) {
-				session->changes().peerUpdates(
-					Data::PeerUpdate::Flag::FullInfo
-				) | rpl::on_next([=](const Data::PeerUpdate &update) {
-					if (waiting.contains(update.peer)) {
-						withPaymentApproved(alreadyApproved);
-					}
-				}, state->submitLifetime);
-
-				if (!session->credits().loaded()) {
-					session->credits().loadedValue(
-					) | rpl::filter(
-						rpl::mappers::_1
-					) | rpl::take(1) | rpl::on_next([=] {
-						withPaymentApproved(alreadyApproved);
-					}, state->submitLifetime);
-				}
-				return false;
-			} else if (totalStars > alreadyApproved) {
-				ShowSendPaidConfirm(show, paid, SendPaymentDetails{
-					.messages = messagesCount,
-					.stars = totalStars,
-				}, [=] { withPaymentApproved(totalStars); });
-				return false;
-			}
-			state->submit = nullptr;
-			return true;
-		};
-		auto forwardOptions = HistoryView::Controls::NormalizeForwardOptions(
-			session,
-			itemsList,
-			state->box->forwardOptionsData());
-		send(
-			ranges::views::all(
-				peers
-			) | ranges::views::transform([&](
-					not_null<PeerData*> peer) -> Controller::Chosen {
-				return peer->owner().history(peer);
-			}) | ranges::to_vector,
-			checkPaid,
-			std::move(comment),
-			options,
-			forwardOptions,
-			// AyuGram-changed: the grouping picked in the send menu,
-			// seeded from the forward draft.
-			state->groupOptions);
-		const auto items = history->owner().idsToItems(msgIds);
-		const auto ayuForwarding = AyuForward::isAyuForwardNeeded(items)
-			|| AyuForward::isFullAyuForwardNeeded(items.front());
-
-		if ((!state->submit || ayuForwarding) && successCallback) {
-			successCallback();
-		}
-		// AyuGram-changed
-	};
-
-	const auto sendMenuType = [=] {
-		const auto selected = state->box->collectSelectedRows();
-		const auto hasPaid = [&] {
-			for (const auto &peer : selected) {
-				if (peer->starsPerMessageChecked()) {
-					return true;
-				}
-			}
-			return false;
-		}();
-		return hasPaid
-			? SendMenu::Type::SilentOnly
-			: ranges::all_of(selected, HistoryView::CanScheduleUntilOnline)
-			? SendMenu::Type::ScheduledToUser
-			: ((selected.size() == 1) && selected.front()->isSelf())
-			? SendMenu::Type::Reminder
-			: SendMenu::Type::Scheduled;
-	};
-
-	const auto showMenu = [=](not_null<Ui::RpWidget*> parent) {
-		if (state->menu) {
-			state->menu = nullptr;
-			return;
-		}
-		state->menu.emplace(parent, st::popupMenuWithIcons);
-
-		const auto createView = [&](
-				rpl::producer<QString> &&text,
-				bool checked) {
-			auto item = base::make_unique_q<Menu::ItemWithCheck>(
-				state->menu->menu(),
-				st::popupMenuWithIcons.menu,
-				Ui::CreateChild<QAction>(state->menu->menu().get()),
-				nullptr,
-				nullptr);
-			std::move(
-				text
-			) | rpl::on_next([action = item->action()](
-					QString text) {
-				action->setText(text);
-			}, item->lifetime());
-			item->init(checked);
-			const auto view = item->checkView();
-			state->menu->addAction(std::move(item));
-			return view;
-		};
-		if (showForwardOptions) {
-			Ui::FillForwardOptions(
-				createView,
-				state->box->forwardOptions(),
-				[=](Ui::ForwardOptions o) {
-					state->box->setForwardOptions(o);
-				},
-				state->menu->lifetime());
-
-			// AyuGram-changed: grouping options section, the same one the
-			// share box shows.
-			Ui::FillGroupingOptions(
-				createView,
-				state->groupOptions,
-				[=](Data::GroupingOptions option) {
-					state->groupOptions = option;
-					// AyuGram-changed: remember grouping on explicit toggle.
-					if (AyuSettings::getInstance().forwardRememberMode()) {
-						AyuSettings::getInstance().setForwardGroupingMode(
-							static_cast<int>(option));
-					}
-				},
-				state->menu->lifetime());
-
-			state->menu->addSeparator();
-		}
-		state->menu->setForcedVerticalOrigin(
-			Ui::PopupMenu::VerticalOrigin::Bottom);
-		SendMenu::FillSendMenu(
-			state->menu.get(),
-			show,
-			SendMenu::Details{ sendMenuType() },
-			SendMenu::DefaultCallback(show, crl::guard(parent, [=](
-					Api::SendOptions options) {
-				if (const auto onstack = state->submit) {
-					onstack(options);
-				}
-			})));
-		if (showForwardOptions || !state->menu->empty()) {
-			state->menu->popup(QCursor::pos());
-		}
-	};
-
-	// AyuGram-changed: a top button that opens the same send menu, so the
-	// forward options are reachable without a right click on the send
-	// button. The button is only added when there are options to show.
-	if (showForwardOptions) {
-		const auto menuButton = state->box->addTopButton(
-			st::infoTopBarMenu);
-		menuButton->setClickedCallback([=] {
-			showMenu(menuButton);
-		});
-	}
-
-	state->refreshStarsToSend = [=] {
-		auto perMessage = 0;
-		for (const auto &peer : state->box->collectSelectedRows()) {
-			perMessage += peer->starsPerMessageChecked();
-		}
-		state->starsToSend = perMessage
-			* countMessages(field->getTextWithTags());
-	};
-
-	comment->hide(anim::type::instant);
-	comment->toggleOn(state->controller->selectionChanges(
-	) | rpl::map([=] {
-		return state->controller->hasSelected();
-	}));
-
-	rpl::combine(
-		state->box->sizeValue(),
-		comment->heightValue()
-	) | rpl::on_next([=](const QSize &size, int commentHeight) {
-		comment->moveToLeft(0, size.height() - commentHeight);
-		comment->resizeToWidth(size.width());
-
-		state->box->setBottomSkip(comment->isHidden() ? 0 : commentHeight);
-	}, comment->lifetime());
-
-	field->submits(
-	) | rpl::on_next([=] {
-		if (const auto onstack = state->submit) {
-			onstack({});
-		}
-	}, field->lifetime());
-	InitMessageFieldHandlers({
-		.session = session,
-		.show = show,
-		.field = field,
-		.customEmojiPaused = [=] {
-			return show->paused(GifPauseReason::Layer);
+			.show = !hasOnlyForcedForwardedInfo,
 		},
 	});
-	field->setSubmitSettings(Core::App().settings().sendSubmitWay());
-	field->changes() | rpl::on_next([=] {
-		state->refreshStarsToSend();
-	}, field->lifetime());
-
-	Ui::SendPendingMoveResizeEvents(comment);
-
-	state->box->focusRequests(
-	) | rpl::on_next([=] {
-		if (!comment->isHidden()) {
-			comment->entity()->setFocusFast();
-		}
-	}, comment->lifetime());
-
-	state->controller->selectionChanges(
-	) | rpl::on_next([=] {
-		const auto shown = state->controller->hasSelected();
-
-		state->box->clearButtons();
-		state->refreshStarsToSend();
-		if (shown) {
-			const auto send = state->box->addButton(
-				tr::lng_send_button(),
-				[=] {
-					if (const auto onstack = state->submit) {
-						onstack({});
-					}
-				});
-			send->setAcceptBoth();
-			send->clicks(
-			) | rpl::on_next([=](Qt::MouseButton button) {
-				if (button == Qt::RightButton) {
-					showMenu(send);
-				}
-			}, send->lifetime());
-			send->setText(PaidSendButtonText(
-				state->starsToSend.value(),
-				tr::lng_send_button()));
-		}
-		state->box->addButton(tr::lng_cancel(), [=] {
-			state->box->closeBox();
-		});
-	}, state->box->lifetime());
-
-	return base::make_weak(state->box);
+	const auto weak = base::make_weak(box.data());
+	show->showBox(std::move(box));
+	return weak;
 }
 
 base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
