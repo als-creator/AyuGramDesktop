@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 
-import re
-import datetime
-from xml.etree import ElementTree as ET
 import argparse
+import datetime
+import html
+import re
+
 
 def parse_changelog(changelog_path):
     version_re = re.compile(r'([\d.-]+)\s+(\w+)?\s*\((\d{2}.\d{2}\.\d{2})\)')
@@ -13,6 +14,7 @@ def parse_changelog(changelog_path):
         changelog_lines = f.read().splitlines()
 
     releases = []
+    release = None
     for l in changelog_lines:
         version_match = version_re.match(l)
         entry_match = entry_re.match(l)
@@ -23,45 +25,61 @@ def parse_changelog(changelog_path):
                        datetime.datetime.strptime(date, '%d.%m.%y').date(),
                        [])
             releases.append(release)
-        elif entry_match is not None:
+        elif entry_match is not None and release is not None:
             release[3].append(entry_match.group(1))
 
     return releases
 
-def get_release_xml(version, prerelease, date, changes):
-    release = ET.Element("release")
-    if prerelease is None:
-        ver_str = version
-    else:
-        ver_str = f"{version}~{prerelease}"
-    release.set("version", ver_str)
-    release.set("date", date.isoformat())
-    description = ET.SubElement(release, "description")
-    changelist = ET.SubElement(description, "ul")
-    for c in changes:
-        change = ET.SubElement(changelist, "li")
-        change.text = c
-    return release
 
-def get_changelog_xml(changelog, max_items=None):
-    releases = ET.Element("releases")
+def release_xml(version, prerelease, date, changes):
+    ver_str = version if prerelease is None else f"{version}~{prerelease}"
+    lines = [
+        f'  <release version="{html.escape(ver_str, quote=True)}" date="{date.isoformat()}">',
+        '    <description>',
+        '      <ul>',
+    ]
+    for c in changes:
+        lines.append(f'        <li>{html.escape(c)}</li>')
+    lines += [
+        '      </ul>',
+        '    </description>',
+        '  </release>',
+    ]
+    return '\n'.join(lines)
+
+
+def changelog_xml(changelog, max_items=None):
     if max_items is not None:
         changelog = changelog[:max_items]
-    for rel in changelog:
-        release = get_release_xml(*rel)
-        releases.append(release)
-    return releases
+    body = '\n'.join(release_xml(*rel) for rel in changelog)
+    if body:
+        return '<releases>\n' + body + '\n</releases>'
+    return '<releases/>'
+
 
 def update_metadata(metadata_path, changelog, max_items=None):
-    metadata = ET.parse(metadata_path)
-    root = metadata.getroot()
-    releases = root.find("releases")
-    if releases is not None:
-        root.remove(releases)
-    root.append(
-        get_changelog_xml(changelog, max_items)
+    with open(metadata_path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+    replacement = changelog_xml(changelog, max_items)
+    new_content, count = re.subn(
+        r'<releases\b[^>]*/>|<releases\b[^>]*>.*?</releases>',
+        replacement,
+        content,
+        count=1,
+        flags=re.DOTALL,
     )
-    metadata.write(metadata_path, encoding="utf-8", xml_declaration=True)
+    if count == 0:
+        if '</component>' in content:
+            new_content = content.replace('</component>', replacement + '\n</component>', 1)
+        else:
+            raise RuntimeError('No <component> root found in metadata')
+
+    with open(metadata_path, "w", encoding="utf-8") as f:
+        if not new_content.startswith('<?xml'):
+            f.write('<?xml version="1.0" encoding="utf-8"?>\n')
+        f.write(new_content)
+
 
 def main():
     ap = argparse.ArgumentParser("Parse Telegram changelog")
@@ -70,8 +88,9 @@ def main():
     ap.add_argument("-n", "--num-releases", type=int, default=None)
     args = ap.parse_args()
     update_metadata(args.metadata_path,
-                   parse_changelog(args.changelog_path),
-                   max_items=args.num_releases)
+                    parse_changelog(args.changelog_path),
+                    max_items=args.num_releases)
+
 
 if __name__ == "__main__":
     main()
