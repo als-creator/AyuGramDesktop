@@ -110,6 +110,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat.h"
 #include "data/data_community.h"
 #include "data/data_forum.h"
+#include "data/data_game.h"
 #include "data/data_forum_topic.h"
 #include "data/data_user.h"
 #include "data/data_saved_messages.h"
@@ -3122,7 +3123,6 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 						.topicRootId = topicRootId,
 						.forward = &items,
 						.ignoreSlowmodeCountdown = false,
-						.isUnquotedForward = (forwardOptions != Data::ForwardOptions::PreserveInfo),
 					});
 				if (error) {
 					return std::make_pair(error, thread);
@@ -3138,7 +3138,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 				).append("\n\n");
 			}
 			text.append(error.first.text);
-			Ui::show(
+			show->showBox(
 				Ui::MakeInformBox(text),
 				Ui::LayerOption::KeepOther);
 			return;
@@ -3148,7 +3148,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			data->requestsLeft--;
 			if (!data->requestsLeft) {
 				Ui::Toast::Show(tr::lng_share_done(tr::now));
-				Ui::hideLayer();
+				show->hideLayer();
 			}
 		};
 		auto &api = session->api();
