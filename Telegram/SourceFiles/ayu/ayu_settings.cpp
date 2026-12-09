@@ -1084,7 +1084,6 @@ void AyuSettings::setStickerSize(int val) {
 void AyuSettings::setTextReplaces(const std::map<QString, QString> &replaces) {
 	if (_textReplaces == replaces) return;
 	_textReplaces = replaces;
-	_textReplacesValue.fire(_textReplaces);
 	save();
 }
 
@@ -1098,7 +1097,6 @@ void AyuSettings::setAdaptiveBubbles(bool val) {
 void AyuSettings::setCustomFont(const QString &font) {
 	if (_customFont == font) return;
 	_customFont = font;
-	_customFontValue.fire(_customFont);
 	repaintApp();
 	save();
 }
@@ -1106,7 +1104,6 @@ void AyuSettings::setCustomFont(const QString &font) {
 void AyuSettings::setLocalFolders(const std::map<QString, std::vector<QString>> &folders) {
 	if (_localFolders == folders) return;
 	_localFolders = folders;
-	_localFoldersValue.fire(_localFolders);
 	save();
 }
 

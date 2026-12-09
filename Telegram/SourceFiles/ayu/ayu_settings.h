@@ -8,7 +8,6 @@
 
 #include "ayu/libs/json.hpp"
 #include "ayu/libs/json_ext.hpp"
-#include "rpl/event_stream.h"
 #include "rpl/lifetime.h"
 #include "rpl/producer.h"
 #include "rpl/variable.h"
@@ -646,14 +645,11 @@ public:
 	[[nodiscard]] rpl::producer<int> stickerSizeValue() const { return _stickerSize.value(); }
 	[[nodiscard]] rpl::producer<int> stickerSizeChanges() const { return _stickerSize.changes(); }
 	[[nodiscard]] const std::map<QString, QString> &textReplaces() const { return _textReplaces; }
-	[[nodiscard]] rpl::producer<const std::map<QString, QString> &> textReplacesValue() const { return _textReplacesValue.events(); }
 	[[nodiscard]] bool adaptiveBubbles() const { return _adaptiveBubbles.current(); }
 	[[nodiscard]] rpl::producer<bool> adaptiveBubblesValue() const { return _adaptiveBubbles.value(); }
 	[[nodiscard]] rpl::producer<bool> adaptiveBubblesChanges() const { return _adaptiveBubbles.changes(); }
 	[[nodiscard]] const QString &customFont() const { return _customFont; }
-	[[nodiscard]] rpl::producer<const QString &> customFontValue() const { return _customFontValue.events(); }
 	[[nodiscard]] const std::map<QString, std::vector<QString>> &localFolders() const { return _localFolders; }
-	[[nodiscard]] rpl::producer<const std::map<QString, std::vector<QString>> &> localFoldersValue() const { return _localFoldersValue.events(); }
 	[[nodiscard]] rpl::producer<bool> singleCornerRadiusValue() const { return _singleCornerRadius.value(); }
 	[[nodiscard]] rpl::producer<bool> singleCornerRadiusChanges() const { return _singleCornerRadius.changes(); }
 	[[nodiscard]] rpl::producer<bool> streamerModeValue() const { return _streamerMode.value(); }
@@ -766,12 +762,9 @@ private:
 	rpl::variable<bool> _singleCornerRadius = false;
 	rpl::variable<int> _stickerSize = 64;
 	std::map<QString, QString> _textReplaces;
-	rpl::event_stream<const std::map<QString, QString> &> _textReplacesValue;
 	rpl::variable<bool> _adaptiveBubbles = true;
 	QString _customFont;
-	rpl::event_stream<const QString &> _customFontValue;
 	std::map<QString, std::vector<QString>> _localFolders;
-	rpl::event_stream<const std::map<QString, std::vector<QString>> &> _localFoldersValue;
 	rpl::variable<bool> _streamerMode = false;
 	rpl::variable<bool> _chatListCompact = false;
 	rpl::variable<bool> _chatListCompactTopics = false;
