@@ -8,6 +8,7 @@
 
 #include "ayu/libs/json.hpp"
 #include "ayu/libs/json_ext.hpp"
+#include "rpl/event_stream.h"
 #include "rpl/lifetime.h"
 #include "rpl/producer.h"
 #include "rpl/variable.h"
@@ -365,7 +366,6 @@ public:
 	[[nodiscard]] int forwardGroupingMode() const { return _forwardGroupingMode.current(); }
 	[[nodiscard]] bool forwardRememberMode() const { return _forwardRememberMode.current(); }
 	[[nodiscard]] bool forwardRetainSelection() const { return _forwardRetainSelection.current(); }
-	[[nodiscard]] int avatarRadius() const { return _avatarRadius.current(); }
 
 	void setSaveDeletedMessages(bool val);
 	void setSaveMessagesHistory(bool val);
@@ -462,7 +462,6 @@ public:
 	void setForwardGroupingMode(int val);
 	void setForwardRememberMode(bool val);
 	void setForwardRetainSelection(bool val);
-	void setAvatarRadius(int val);
 	void setStickerSize(int val);
 	void setTextReplaces(const std::map<QString, QString> &replaces);
 	void setAdaptiveBubbles(bool val);
@@ -767,12 +766,12 @@ private:
 	rpl::variable<bool> _singleCornerRadius = false;
 	rpl::variable<int> _stickerSize = 64;
 	std::map<QString, QString> _textReplaces;
-	rpl::event<> _textReplacesValue;
+	rpl::event_stream<const std::map<QString, QString> &> _textReplacesValue;
 	rpl::variable<bool> _adaptiveBubbles = true;
 	QString _customFont;
-	rpl::event<> _customFontValue;
+	rpl::event_stream<const QString &> _customFontValue;
 	std::map<QString, std::vector<QString>> _localFolders;
-	rpl::event<> _localFoldersValue;
+	rpl::event_stream<const std::map<QString, std::vector<QString>> &> _localFoldersValue;
 	rpl::variable<bool> _streamerMode = false;
 	rpl::variable<bool> _chatListCompact = false;
 	rpl::variable<bool> _chatListCompactTopics = false;

@@ -28,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_sensitive_content.h"
 #include "api/api_global_privacy.h"
 #include "api/api_reactions_notify_settings.h"
-#include "ayu/utils/text_replaces.h"
 #include "api/api_updates.h"
 #include "api/api_user_privacy.h"
 #include "api/api_read_metrics.h"
@@ -5944,10 +5943,6 @@ void ApiWrap::sendMediaWithRandomId(
 
 	auto caption = item->originalText();
 	TextUtilities::Trim(caption);
-	
-	// AyuGram: Apply custom text replaces
-	caption.text = AyuUtils::applyTextReplaces(caption.text);
-	
 	const auto captionNormalized = reverseLocalPremiumEmoji(caption, history);
 	auto sentEntities = Api::EntitiesToMTP(
 		_session,
