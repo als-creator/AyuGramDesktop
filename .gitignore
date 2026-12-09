@@ -1,77 +1,82 @@
-/out/
-Debug/
-Release/
-/ThirdParty/
-/Telegram/build/target
-/Telegram/build/ai-machine-tag
-/Telegram/tests/
-/Telegram/gyp/tests/*.test
-/Telegram/out/
-/Telegram/*.user
-*.vcxproj*
-*.sln
-*.suo
-*.sdf
-*.opensdf
-*.opendb
-*.VC.db
-*.aps
-*.xcodeproj
-ipch/
-.vs/
+# Local build files and artifacts
+build/
+out/
+*.o
+*.so
+*.a
+*.AppImage
+*.AppImage.zip
+AyuGram-appimage/
+
+# IDE and editor files
 .vscode/
-.cache/
-compile_commands.json
-
-/Telegram/log.txt
-/Telegram/data
-/Telegram/data_config
-/Telegram/DebugLogs/
-/Telegram/tdata/
-/Telegram/tdumps/
-
-.DS_Store
-._*
-.qmake.stash
-/Mac/
-project.xcworkspace
-xcuserdata
-
-parts
-prime
-stage
-*.snap
-.snapcraft
-/snap/gui/*.png
-/snap/gui/*.desktop
-/snap/plugins/__pycache__
-
-/Telegram/*.user.*
-*.txt.user
-*.pro.user
-/Linux/
-/Telegram/Makefile
-*.*~
 .idea/
-cmake-build-debug/
-*.qsb
+*.swp
+*.swo
+*~
 
-# Local configuration files
-settings.local.json
-*.local.json
-.env
-.env.local
-.env.*.local
+# OS files
+.DS_Store
+Thumbs.db
 
-# Cursor IDE local settings (but keep .cursor/rules/)
-.cursor/*
-!.cursor/rules/
+# Temporary files
+*.tmp
+*.log
 
-# AI work folder (session-specific, not for version control)
-.ai
+# Git itself
+.git/
 
-# Generated changelog page (built by CI, deployed to GitHub Pages)
-/docs/changelog/
+# Documentation files
+CONTEXT.md
+IMPLEMENTATION_REPORT.md
+BUILD_RULES.md
 
-# Project specific
-Telegram/SourceFiles/_other/packer_private.h
+# Documentation (except README)
+docs/
+*.md
+!README.md
+
+# Scripts and tools
+scripts/
+.github/scripts/
+
+# Docker files
+Dockerfile
+docker-compose.yml
+
+# Build scripts
+*.sh
+*.bat
+
+# Version files
+version.h
+version.cpp
+
+# AppStream
+*.appstream
+
+# Changelog
+changelog.txt
+changelog2appstream.py
+
+# Legal files
+LEGAL
+LICENSE
+
+# Snap
+snap/
+
+# Platform-specific files
+Telegram/build/docker/
+Telegram/SourceFiles/platform/win/
+Telegram/SourceFiles/platform/mac/
+Telegram/Resources/uwp/
+Telegram/Resources/winrc/
+Telegram/Telegram/
+
+# Configuration files
+configure.bat
+Telegram/Telegram.plist
+
+# Test files
+test_*.cpp
