@@ -1074,6 +1074,48 @@ void AyuSettings::setSingleCornerRadius(bool val) {
 	save();
 }
 
+void AyuSettings::setAvatarRadius(int val) {
+	if (_avatarCorners.current() == val) return;
+	_avatarCorners = val;
+	repaintApp();
+	save();
+}
+
+void AyuSettings::setStickerSize(int val) {
+	if (_stickerSize.current() == val) return;
+	_stickerSize = val;
+	save();
+}
+
+void AyuSettings::setTextReplaces(const std::map<QString, QString> &replaces) {
+	if (_textReplaces == replaces) return;
+	_textReplaces = replaces;
+	_textReplacesValue.fire({});
+	save();
+}
+
+void AyuSettings::setAdaptiveBubbles(bool val) {
+	if (_adaptiveBubbles.current() == val) return;
+	_adaptiveBubbles = val;
+	repaintApp();
+	save();
+}
+
+void AyuSettings::setCustomFont(const QString &font) {
+	if (_customFont == font) return;
+	_customFont = font;
+	_customFontValue.fire({});
+	repaintApp();
+	save();
+}
+
+void AyuSettings::setLocalFolders(const std::map<QString, std::vector<QString>> &folders) {
+	if (_localFolders == folders) return;
+	_localFolders = folders;
+	_localFoldersValue.fire({});
+	save();
+}
+
 void AyuSettings::setStreamerMode(bool val) {
 	if (_streamerMode.current() == val) return;
 	_streamerMode = val;
@@ -1114,6 +1156,12 @@ void AyuSettings::setForwardGroupingMode(int val) {
 void AyuSettings::setForwardRememberMode(bool val) {
 	if (_forwardRememberMode.current() == val) return;
 	_forwardRememberMode = val;
+	save();
+}
+
+void AyuSettings::setForwardRetainSelection(bool val) {
+	if (_forwardRetainSelection.current() == val) return;
+	_forwardRetainSelection = val;
 	save();
 }
 
@@ -1214,6 +1262,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"crashReporting", s._crashReporting.current()},
 		{"avatarCorners", s._avatarCorners.current()},
 		{"singleCornerRadius", s._singleCornerRadius.current()},
+		{"stickerSize", s._stickerSize.current()},
 		{"streamerMode", s._streamerMode.current()},
 		{"chatListCompact", s._chatListCompact.current()},
 		{"chatListCompactTopics", s._chatListCompactTopics.current()},
@@ -1221,6 +1270,11 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"forwardMode", s._forwardMode.current()},
 		{"forwardGroupingMode", s._forwardGroupingMode.current()},
 		{"forwardRememberMode", s._forwardRememberMode.current()},
+		{"forwardRetainSelection", s._forwardRetainSelection.current()},
+		{"textReplaces", s._textReplaces},
+		{"adaptiveBubbles", s._adaptiveBubbles.current()},
+		{"customFont", s._customFont},
+		{"localFolders", s._localFolders},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1326,6 +1380,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._crashReporting = j.value("crashReporting", defaults._crashReporting.current());
 	s._avatarCorners = j.value("avatarCorners", defaults._avatarCorners.current());
 	s._singleCornerRadius = j.value("singleCornerRadius", defaults._singleCornerRadius.current());
+	s._stickerSize = j.value("stickerSize", defaults._stickerSize.current());
 	s._streamerMode = j.value("streamerMode", defaults._streamerMode.current());
 	s._chatListCompact = j.value("chatListCompact", defaults._chatListCompact.current());
 	s._chatListCompactTopics = j.value("chatListCompactTopics", defaults._chatListCompactTopics.current());
@@ -1333,6 +1388,27 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._forwardMode = j.value("forwardMode", defaults._forwardMode.current());
 	s._forwardGroupingMode = j.value("forwardGroupingMode", defaults._forwardGroupingMode.current());
 	s._forwardRememberMode = j.value("forwardRememberMode", defaults._forwardRememberMode.current());
+	s._forwardRetainSelection = j.value("forwardRetainSelection", defaults._forwardRetainSelection.current());
+	s._adaptiveBubbles = j.value("adaptiveBubbles", defaults._adaptiveBubbles.current());
+	s._customFont = j.value("customFont", defaults._customFont);
+	
+	if (j.contains("localFolders") && j["localFolders"].is_object()) {
+		for (auto &[key, value] : j["localFolders"].items()) {
+			std::vector<QString> chatIds;
+			if (value.is_array()) {
+				for (auto &chatId : value) {
+					chatIds.push_back(chatId.get<QString>());
+				}
+			}
+			s._localFolders[key.c_str()] = chatIds;
+		}
+	}
+	
+	if (j.contains("textReplaces") && j["textReplaces"].is_object()) {
+		for (auto &[key, value] : j["textReplaces"].items()) {
+			s._textReplaces[key.c_str()] = value.get<QString>();
+		}
+	}
 
 	if (j.contains("messageShotSettings") && j["messageShotSettings"].is_object()) {
 		j["messageShotSettings"].get_to(s._messageShotSettings);

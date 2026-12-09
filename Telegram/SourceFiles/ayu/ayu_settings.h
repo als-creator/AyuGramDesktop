@@ -364,6 +364,8 @@ public:
 	[[nodiscard]] int forwardMode() const { return _forwardMode.current(); }
 	[[nodiscard]] int forwardGroupingMode() const { return _forwardGroupingMode.current(); }
 	[[nodiscard]] bool forwardRememberMode() const { return _forwardRememberMode.current(); }
+	[[nodiscard]] bool forwardRetainSelection() const { return _forwardRetainSelection.current(); }
+	[[nodiscard]] int avatarRadius() const { return _avatarRadius.current(); }
 
 	void setSaveDeletedMessages(bool val);
 	void setSaveMessagesHistory(bool val);
@@ -459,6 +461,13 @@ public:
 	void setForwardMode(int val);
 	void setForwardGroupingMode(int val);
 	void setForwardRememberMode(bool val);
+	void setForwardRetainSelection(bool val);
+	void setAvatarRadius(int val);
+	void setStickerSize(int val);
+	void setTextReplaces(const std::map<QString, QString> &replaces);
+	void setAdaptiveBubbles(bool val);
+	void setCustomFont(const QString &font);
+	void setLocalFolders(const std::map<QString, std::vector<QString>> &folders);
 
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeValue() const { return _useGlobalGhostMode.value(); }
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeChanges() const { return _useGlobalGhostMode.changes(); }
@@ -634,6 +643,18 @@ public:
 	[[nodiscard]] rpl::producer<bool> crashReportingChanges() const { return _crashReporting.changes(); }
 	[[nodiscard]] rpl::producer<int> avatarCornersValue() const { return _avatarCorners.value(); }
 	[[nodiscard]] rpl::producer<int> avatarCornersChanges() const { return _avatarCorners.changes(); }
+	[[nodiscard]] int stickerSize() const { return _stickerSize.current(); }
+	[[nodiscard]] rpl::producer<int> stickerSizeValue() const { return _stickerSize.value(); }
+	[[nodiscard]] rpl::producer<int> stickerSizeChanges() const { return _stickerSize.changes(); }
+	[[nodiscard]] const std::map<QString, QString> &textReplaces() const { return _textReplaces; }
+	[[nodiscard]] rpl::producer<const std::map<QString, QString> &> textReplacesValue() const { return _textReplacesValue.events(); }
+	[[nodiscard]] bool adaptiveBubbles() const { return _adaptiveBubbles.current(); }
+	[[nodiscard]] rpl::producer<bool> adaptiveBubblesValue() const { return _adaptiveBubbles.value(); }
+	[[nodiscard]] rpl::producer<bool> adaptiveBubblesChanges() const { return _adaptiveBubbles.changes(); }
+	[[nodiscard]] const QString &customFont() const { return _customFont; }
+	[[nodiscard]] rpl::producer<const QString &> customFontValue() const { return _customFontValue.events(); }
+	[[nodiscard]] const std::map<QString, std::vector<QString>> &localFolders() const { return _localFolders; }
+	[[nodiscard]] rpl::producer<const std::map<QString, std::vector<QString>> &> localFoldersValue() const { return _localFoldersValue.events(); }
 	[[nodiscard]] rpl::producer<bool> singleCornerRadiusValue() const { return _singleCornerRadius.value(); }
 	[[nodiscard]] rpl::producer<bool> singleCornerRadiusChanges() const { return _singleCornerRadius.changes(); }
 	[[nodiscard]] rpl::producer<bool> streamerModeValue() const { return _streamerMode.value(); }
@@ -744,6 +765,14 @@ private:
 	rpl::variable<bool> _crashReporting = true;
 	rpl::variable<int> _avatarCorners = 23;
 	rpl::variable<bool> _singleCornerRadius = false;
+	rpl::variable<int> _stickerSize = 64;
+	std::map<QString, QString> _textReplaces;
+	rpl::event<> _textReplacesValue;
+	rpl::variable<bool> _adaptiveBubbles = true;
+	QString _customFont;
+	rpl::event<> _customFontValue;
+	std::map<QString, std::vector<QString>> _localFolders;
+	rpl::event<> _localFoldersValue;
 	rpl::variable<bool> _streamerMode = false;
 	rpl::variable<bool> _chatListCompact = false;
 	rpl::variable<bool> _chatListCompactTopics = false;
@@ -751,6 +780,7 @@ private:
 	rpl::variable<int> _forwardMode = 0;
 	rpl::variable<int> _forwardGroupingMode = 0;
 	rpl::variable<bool> _forwardRememberMode = true;
+	rpl::variable<bool> _forwardRetainSelection = true;
 
 	rpl::variable<bool> _useGlobalGhostMode = true;
 	std::map<uint64, std::unique_ptr<GhostModeAccountSettings>> _ghostAccounts;

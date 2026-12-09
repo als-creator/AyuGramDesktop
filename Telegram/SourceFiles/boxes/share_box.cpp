@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/share_box.h"
 
 #include "api/api_premium.h"
+#include "ayu/ayu_settings.h"
 #include "base/call_delayed.h"
 #include "base/random.h"
 #include "lang/lang_keys.h"
@@ -583,6 +584,18 @@ void ShareBox::keyPressEvent(QKeyEvent *e) {
 			_inner->activateSkipPage(contentHeight(), -1);
 		} else if (e->key() == Qt::Key_PageDown) {
 			_inner->activateSkipPage(contentHeight(), 1);
+		} else if (e->key() == Qt::Key_Return && e->modifiers().testFlag(Qt::ShiftModifier)) {
+			// AyuGram: Go to chat on Shift+Enter in Forward box
+			const auto selected = _inner->selected();
+			if (selected.size() == 1) {
+				const auto thread = selected.front();
+				if (const auto window = Core::App().activeWindow()) {
+					if (const auto controller = window->sessionController()) {
+						controller->showPeerHistory(thread->peer());
+						closeBox();
+					}
+				}
+			}
 		} else {
 			BoxContent::keyPressEvent(e);
 		}
@@ -1097,6 +1110,11 @@ void ShareBox::submit(Api::SendOptions options) {
 			options,
 			forwardOptions,
 			_groupOptions);
+		
+		// AyuGram: Don't close the box if retain selection is enabled
+		if (!AyuSettings::getInstance().forwardRetainSelection()) {
+			closeBox();
+		}
 	}
 }
 

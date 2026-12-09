@@ -229,6 +229,13 @@ void BuildAppearance(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		},
 	});
 
+	ayu.addSettingToggle({
+		.id = u"ayu/adaptiveBubbles"_q,
+		.title = tr::ayu_AdaptiveBubbles(),
+		.getter = &AyuSettings::adaptiveBubbles,
+		.setter = &AyuSettings::setAdaptiveBubbles,
+	});
+
 	ayu.addSectionDivider();
 }
 

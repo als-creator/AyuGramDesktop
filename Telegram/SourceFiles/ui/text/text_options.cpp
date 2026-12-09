@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/text/text_options.h"
+#include "ui/text/text_options_adaptive.h"
 
 #include "styles/style_window.h"
 #include "styles/style_chat.h"
@@ -107,7 +108,7 @@ void InitTextOptions() {
 	WebpageTitleOptions.maxh = st::webPageTitleFont->height * 2;
 	WebpageTitleOptions.maxw
 		= WebpageDescriptionOptions.maxw
-		= st::msgMaxWidth
+		= AdaptiveMsgMaxWidth()
 		- st::msgPadding.left()
 		- st::messageQuoteStyle.padding.left()
 		- st::messageQuoteStyle.padding.right()
