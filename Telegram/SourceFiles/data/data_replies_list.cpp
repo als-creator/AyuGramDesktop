@@ -7,22 +7,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_replies_list.h"
 
+#include "apiwrap.h"
+#include "core/application.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_forum.h"
+#include "data/data_forum_topic.h"
+#include "data/data_histories.h"
+#include "data/data_messages.h"
+#include "data/data_session.h"
+#include "data/data_unread_value.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
-#include "history/view/history_view_element.h"
-#include "main/main_session.h"
-#include "data/data_histories.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
-#include "data/data_channel.h"
-#include "data/data_messages.h"
-#include "data/data_forum.h"
-#include "data/data_forum_topic.h"
-#include "window/notifications_manager.h"
-#include "core/application.h"
 #include "lang/lang_keys.h"
-#include "apiwrap.h"
+#include "main/main_session.h"
+#include "window/notifications_manager.h"
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -51,36 +51,6 @@ constexpr auto kMaxMessagesToDeleteMyTopic = 10;
 		return forum->creating(rootId);
 	}
 	return false;
-}
-
-// AyuGram: with the "unified chat" option a forum is opened as a plain
-// chat, so the messages of every topic are read from the common feed of
-// the chat and the list of messages of a single topic is never loaded.
-// Count the messages of one topic that are still after the read position
-// in that feed, so the counter of the topic follows the read position the
-// same way it does in a plain chat.
-[[nodiscard]] int CountUnreadAfterInFeed(
-		not_null<History*> history,
-		MsgId topicRootId,
-		MsgId afterId) {
-	if (!topicRootId) {
-		return 0;
-	}
-	auto result = 0;
-	for (const auto &block : history->blocks) {
-		for (const auto &element : block->messages) {
-			const auto message = element->data();
-			if (!message->isRegular()
-				|| message->topicRootId() != topicRootId
-				|| message->out()) {
-				continue;
-			}
-			if (message->id > afterId) {
-				++result;
-			}
-		}
-	}
-	return result;
 }
 
 } // namespace
@@ -161,10 +131,24 @@ void RepliesList::subscribeToUpdates() {
 void RepliesList::apply(const RepliesReadTillUpdate &update) {
 	if (update.out) {
 		setOutboxReadTill(update.readTillId);
+		return;
 	} else if (update.readTillId >= _inboxReadTillId) {
 		setInboxReadTill(
 			update.readTillId,
-			computeUnreadCountLocally(update.readTillId));
+			ComputeUnreadCountLocally(
+				update.readTillId,
+				_rootId,
+				_list,
+				_skippedBefore,
+				_skippedAfter,
+				_fullCount.current(),
+				_unreadCount.current(),
+				_inboxReadTillId));
+	}
+	if (const auto topic = _history->peer->forumTopicFor(_rootId)) {
+		Core::App().notifications().clearReadFromTopic(
+			topic,
+			update.readTillId);
 	}
 }
 
@@ -266,7 +250,7 @@ void RepliesList::appendClientSideMessages(MessagesSlice &slice) {
 		ranges::sort(slice.ids);
 		return;
 	}
-	auto &owner = _history->owner();
+	const auto &owner = _history->owner();
 	auto dates = std::vector<TimeId>();
 	dates.reserve(slice.ids.size());
 	for (const auto &id : slice.ids) {
@@ -541,6 +525,17 @@ void RepliesList::applyDifferenceTooLong() {
 	}
 }
 
+void RepliesList::markJustCreated() {
+	Expects(!_creating);
+
+	_skippedBefore = _skippedAfter = 0;
+	_list.clear();
+	if (lookupRoot()) {
+		_list.push_back(_rootId);
+	}
+	_fullCount = int(_list.size());
+}
+
 void RepliesList::changeUnreadCountByPost(MsgId id, int delta) {
 	if (!_inboxReadTillId) {
 		setUnreadCount(std::nullopt);
@@ -778,30 +773,13 @@ bool RepliesList::processMessagesIsEmpty(const MTPmessages_Messages &result) {
 		_list = std::move(refreshed);
 	}
 
-	const auto nowSize = int(_list.size());
-	auto &decrementFrom = toFront ? _skippedAfter : _skippedBefore;
-	if (decrementFrom.has_value()) {
-		*decrementFrom = std::max(
-			*decrementFrom - (nowSize - wasSize),
-			0);
-	}
-
-	const auto checkedCount = std::max(fullCount - skipped, nowSize);
-	if (_skippedBefore && _skippedAfter) {
-		auto &correct = toFront ? _skippedBefore : _skippedAfter;
-		*correct = std::max(
-			checkedCount - *decrementFrom - nowSize,
-			0);
-		*decrementFrom = checkedCount - *correct - nowSize;
-		Assert(*decrementFrom >= 0);
-	} else if (_skippedBefore) {
-		*_skippedBefore = std::min(*_skippedBefore, checkedCount - nowSize);
-		_skippedAfter = checkedCount - *_skippedBefore - nowSize;
-	} else if (_skippedAfter) {
-		*_skippedAfter = std::min(*_skippedAfter, checkedCount - nowSize);
-		_skippedBefore = checkedCount - *_skippedAfter - nowSize;
-	}
-	_fullCount = checkedCount;
+	_fullCount = ReconcileSkippedCounts(
+		_skippedBefore,
+		_skippedAfter,
+		toFront,
+		wasSize,
+		int(_list.size()),
+		fullCount - skipped);
 
 	checkReadTillEnd();
 
@@ -905,81 +883,6 @@ void RepliesList::checkReadTillEnd() {
 	}
 }
 
-std::optional<int> RepliesList::computeUnreadCountLocally(
-		MsgId afterId) const {
-	Expects(afterId >= _inboxReadTillId);
-
-	const auto currentUnreadCountAfter = _unreadCount.current();
-	const auto startingMarkingAsRead = (currentUnreadCountAfter == 0)
-		&& (_inboxReadTillId == 1)
-		&& (afterId > 1);
-	const auto wasUnreadCountAfter = startingMarkingAsRead
-		? _fullCount.current().value_or(0)
-		: currentUnreadCountAfter;
-	const auto readTillId = std::max(afterId, _rootId);
-	const auto wasReadTillId = _inboxReadTillId;
-	const auto backLoaded = (_skippedBefore == 0);
-	const auto frontLoaded = (_skippedAfter == 0);
-	const auto fullLoaded = backLoaded && frontLoaded;
-	const auto allUnread = (readTillId == _rootId)
-		|| (fullLoaded && _list.empty());
-	if (allUnread && fullLoaded) {
-		// Should not happen too often unless the list is empty.
-		return int(_list.size());
-	} else if (frontLoaded && !_list.empty() && readTillId >= _list.front()) {
-		// Always "count by local data" if read till the end.
-		return 0;
-	} else if (wasReadTillId == readTillId) {
-		// Otherwise don't recount the same value over and over.
-		return wasUnreadCountAfter;
-	} else if (frontLoaded && !_list.empty() && readTillId >= _list.back()) {
-		// And count by local data if it is available and read-till changed.
-		return int(ranges::lower_bound(_list, readTillId, std::greater<>())
-			- begin(_list));
-	} else if (_list.empty()) {
-		// AyuGram-changed: with the "unified chat" option a forum topic is
-		// read from the common feed of the chat, so the topic's own list of
-		// messages is never loaded and there is nothing to count locally.
-		// Without this the count of the topic becomes "unknown" here, the
-		// counter is dropped to zero and is then restored from the server
-		// that still counts from the old read position, so the topic list,
-		// the chat list and the unified chat show different numbers.
-		const auto forum = _history->asForum();
-		if (forum
-			&& forum->topicFor(_rootId)
-			&& wasUnreadCountAfter.has_value()) {
-			// The messages crossed by the new read position are exactly the
-			// ones loaded in the feed, so the server value only has to be
-			// corrected by their difference.
-			return std::max(*wasUnreadCountAfter
-				- CountUnreadAfterInFeed(
-					_history,
-					_rootId,
-					wasReadTillId)
-				+ CountUnreadAfterInFeed(
-					_history,
-					_rootId,
-					readTillId), 0);
-		}
-		return std::nullopt;
-	} else if (wasUnreadCountAfter.has_value()
-		&& (frontLoaded || readTillId <= _list.front())
-		&& (backLoaded || wasReadTillId >= _list.back())) {
-		// Count how many were read since previous value.
-		const auto from = ranges::lower_bound(
-			_list,
-			readTillId,
-			std::greater<>());
-		const auto till = ranges::lower_bound(
-			from,
-			end(_list),
-			wasReadTillId,
-			std::greater<>());
-		return std::max(*wasUnreadCountAfter - int(till - from), 0);
-	}
-	return std::nullopt;
-}
-
 void RepliesList::requestUnreadCount() {
 	if (_reloadUnreadCountRequestId) {
 		return;
@@ -1036,7 +939,15 @@ void RepliesList::readTill(
 	if (now < was) {
 		return;
 	}
-	const auto unreadCount = computeUnreadCountLocally(now);
+	const auto unreadCount = ComputeUnreadCountLocally(
+		now,
+		_rootId,
+		_list,
+		_skippedBefore,
+		_skippedAfter,
+		_fullCount.current(),
+		_unreadCount.current(),
+		_inboxReadTillId);
 	const auto fast = (tillIdItem && tillIdItem->out()) || !unreadCount.has_value();
 	if (was < now || (fast && now == was)) {
 		setInboxReadTill(now, unreadCount);

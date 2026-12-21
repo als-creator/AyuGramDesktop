@@ -7,62 +7,61 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/settings_experimental.h"
 
-#include "settings/settings_common.h"
-#include "data/components/passkeys.h"
-#include "ui/layers/generic_box.h"
-#include "main/main_session.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/search_field_controller.h"
-#include "ui/text/text_entity.h"
-#include "ui/toast/toast.h"
-#include "ui/widgets/menu/menu_add_action_callback.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/vertical_list.h"
-#include "ui/gl/gl_detection.h"
-#include "ui/chat/chat_style_radius.h"
-#include "ui/controls/compose_ai_button_factory.h"
 #include "base/options.h"
 #include "boxes/moderate_messages_box.h"
+#include "chat_helpers/stickers_list_widget.h"
+#include "chat_helpers/tabbed_panel.h"
 #include "core/application.h"
 #include "core/launcher.h"
 #include "core/sandbox.h"
-#include "chat_helpers/tabbed_panel.h"
+#include "data/components/passkeys.h"
+#include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/dialogs_entry.h"
 #include "dialogs/dialogs_widget.h"
-#include "dialogs/ui/dialogs_layout.h"
 #include "ffmpeg/ffmpeg_utility.h"
-#include "history/history_item_components.h"
 #include "history/view/controls/compose_controls_common.h"
 #include "history/view/history_view_message.h"
-#include "info/profile/info_profile_actions.h"
+#include "history/history_item_components.h"
 #include "info/profile/tabs/adapters/info_profile_tab_media.h"
 #include "info/profile/tabs/info_profile_tabs_host.h"
-#include "lang/lang_instance.h"
+#include "info/profile/info_profile_actions.h"
+#include "info/info_flexible_scroll.h"
 #include "lang/lang_keys.h"
-#include "mainwindow.h"
+#include "main/main_session.h"
 #include "mainwidget.h"
+#include "mainwindow.h"
 #include "media/player/media_player_instance.h"
 #include "mtproto/session_private.h"
+#include "settings/settings_common.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/chat_style_radius.h"
+#include "ui/controls/compose_ai_button_factory.h"
+#include "ui/gl/gl_detection.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/text_entity.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu_add_action_callback.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/kinetic_scroller.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/search_field_controller.h"
+#include "ui/vertical_list.h"
 #include "webview/webview_embed.h"
 #include "window/main_window.h"
+#include "window/notifications_manager.h"
+#include "window/window_controller.h"
 #include "window/window_filters_favorite.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
-#include "window/window_controller.h"
-#include "window/notifications_manager.h"
-#include "info/info_flexible_scroll.h"
-#include "chat_helpers/stickers_list_widget.h"
+
 #include "styles/style_chat_helpers.h"
-#include "styles/style_info.h"
-#include "styles/style_settings.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
 
 #include <QtCore/QJsonDocument>
 #include <QtGui/QGuiApplication>
@@ -76,201 +75,6 @@ namespace Settings {
 namespace {
 
 const auto kOptionsClipboardPrefix = u"tdesktop-flags:"_q;
-
-// format: { key, { name, description }}
-const std::map<QString, std::pair<QString, QString>> TranslationMap {
-	{ Dialogs::kOptionForumHideChatsList, {
-		"ayu_experimental_forum_hide_chats_list",
-		"ayu_experimental_forum_hide_chats_list_description",
-	}},
-	{ Dialogs::kOptionDialogsUnreadOnTop, {
-		"ayu_experimental_dialogs_unread_on_top",
-		"ayu_experimental_dialogs_unread_on_top_description",
-	}},
-	{ Dialogs::Ui::kOptionDialogsMuteIcon, {
-		"ayu_experimental_dialogs_mute_icon",
-		"ayu_experimental_dialogs_mute_icon_description",
-	}},
-	{ kOptionAutoScrollInactiveChat, {
-		"ayu_experimental_auto_scroll_inactive_chat",
-		"ayu_experimental_auto_scroll_inactive_chat_description",
-	}},
-	{ kModerateCommonGroups, {
-		"ayu_experimental_moderate_common_groups",
-		"",
-	}},
-	{ Info::kClassicProfileScroll, {
-		"ayu_experimental_classic_profile_scroll",
-		"ayu_experimental_classic_profile_scroll_description",
-	}},
-	{ Ui::kOptionUseSmallMsgBubbleRadius, {
-		"ayu_experimental_use_small_msg_bubble_radius",
-		"ayu_experimental_use_small_msg_bubble_radius_description",
-	}},
-	{ HistoryView::kOptionUnlimitedMessageWidth, {
-		"ayu_experimental_unlimited_message_width",
-		"ayu_experimental_unlimited_message_width_description",
-	}},
-	{ HistoryView::Controls::kOptionMacCmdReplyImmediately, {
-		"ayu_experimental_mac_cmd_reply_immediately",
-		"ayu_experimental_mac_cmd_reply_immediately_description",
-	}},
-	{ Ui::kOptionHideAiButton, {
-		"ayu_experimental_hide_ai_button",
-		"ayu_experimental_hide_ai_button_description",
-	}},
-	{ kForceComposeSearchOneColumn, {
-		"ayu_experimental_force_compose_search_one_column",
-		"ayu_experimental_force_compose_search_one_column_description",
-	}},
-	{ Window::kOptionViewProfileInChatsListContextMenu, {
-		"ayu_experimental_view_profile_context_menu",
-		"ayu_experimental_view_profile_context_menu_description",
-	}},
-	{ Info::Profile::kOptionShowPeerIdBelowAbout, {
-		"ayu_experimental_show_peer_id_below_about",
-		"ayu_experimental_show_peer_id_below_about_description",
-	}},
-	{ Info::Profile::kOptionShowChannelJoinedBelowAbout, {
-		"ayu_experimental_show_channel_joined_below_about",
-		"ayu_experimental_show_channel_joined_below_about_description",
-	}},
-	{ Info::Profile::kOptionProfileMediaTabs, {
-		"ayu_experimental_profile_media_tabs",
-		"ayu_experimental_profile_media_tabs_description",
-	}},
-	{ Info::Profile::kOptionProfileMediaTabsExpanded, {
-		"ayu_experimental_profile_media_tabs_expanded",
-		"ayu_experimental_profile_media_tabs_expanded_description",
-	}},
-	{ ChatHelpers::kOptionTabbedPanelShowOnClick, {
-		"ayu_experimental_tabbed_panel_show_on_click",
-		"ayu_experimental_tabbed_panel_show_on_click_description",
-	}},
-	{ ChatHelpers::kOptionUnlimitedRecentStickers, {
-		"ayu_experimental_unlimited_recent_stickers",
-		"ayu_experimental_unlimited_recent_stickers_description",
-	}},
-	{ Media::Player::kOptionDisableAutoplayNext, {
-		"ayu_experimental_disable_autoplay_next",
-		"ayu_experimental_disable_autoplay_next_description",
-	}},
-	{ Window::kOptionExternalMediaViewer, {
-		"ayu_experimental_external_media_viewer",
-		"ayu_experimental_external_media_viewer_description",
-	}},
-	{ FFmpeg::kOptionFFmpegMultiThread, {
-		"ayu_experimental_ffmpeg_multithread",
-		"ayu_experimental_ffmpeg_multithread_description",
-	}},
-	{ Window::Notifications::kOptionHideReplyButton, {
-		"ayu_experimental_hide_reply_button",
-		"ayu_experimental_hide_reply_button_description",
-	}},
-	{ Window::Notifications::kOptionCustomNotification, {
-		"ayu_experimental_custom_notification",
-		"ayu_experimental_custom_notification_description",
-	}},
-	{ Window::Notifications::kOptionGNotification, {
-		"ayu_experimental_g_notification",
-		"ayu_experimental_g_notification_description",
-	}},
-	{ Window::Notifications::kOptionMacModernNotifications, {
-		"ayu_experimental_mac_modern_notifications",
-		"ayu_experimental_mac_modern_notifications_description",
-	}},
-	{ Core::kOptionFractionalScalingEnabled, {
-		"ayu_experimental_fractional_scaling_enabled",
-		"ayu_experimental_fractional_scaling_enabled_description",
-	}},
-	{ Core::kOptionHighDpiDownscale, {
-		"ayu_experimental_high_dpi_downscale",
-		"ayu_experimental_high_dpi_downscale_description",
-	}},
-	{ Ui::GL::kOptionUseQtRhi, {
-		"ayu_experimental_use_qt_rhi",
-		"ayu_experimental_use_qt_rhi_description",
-	}},
-	{ Ui::GL::kOptionEnableVulkanRhi, {
-		"ayu_experimental_enable_vulkan_rhi",
-		"ayu_experimental_enable_vulkan_rhi_description",
-	}},
-	{ Core::kOptionFreeType, {
-		"ayu_experimental_freetype",
-		"ayu_experimental_freetype_description",
-	}},
-	{ Ui::kOptionQScroller, {
-		"ayu_experimental_qscroller",
-		"ayu_experimental_qscroller_description",
-	}},
-	{ Window::kOptionDisableTouchbar, {
-		"ayu_experimental_disable_touchbar",
-		"",
-	}},
-	{ Window::kOptionNewWindowsSizeAsFirst, {
-		"ayu_experimental_new_windows_size_as_first",
-		"ayu_experimental_new_windows_size_as_first_description",
-	}},
-	{ MTP::details::kOptionPreferIPv6, {
-		"ayu_experimental_prefer_ipv6",
-		"ayu_experimental_prefer_ipv6_description",
-	}},
-	{ Core::kOptionSkipUrlSchemeRegister, {
-		"ayu_experimental_skip_url_scheme_register",
-		"ayu_experimental_skip_url_scheme_register_description",
-	}},
-	{ Core::kOptionDeadlockDetector, {
-		"ayu_experimental_deadlock_detector",
-		"ayu_experimental_deadlock_detector_description",
-	}},
-	{ Webview::kOptionWebviewDebugEnabled, {
-		"ayu_experimental_webview_debug_enabled",
-		"ayu_experimental_webview_debug_enabled_description",
-	}},
-	{ Webview::kOptionWebviewLegacyEdge, {
-		"ayu_experimental_webview_legacy_edge",
-		"ayu_experimental_webview_legacy_edge_description",
-	}},
-	{ kOptionFastButtonsMode, {
-		"ayu_experimental_fast_buttons_mode",
-		"ayu_experimental_fast_buttons_mode_description",
-	}},
-	{ Window::kOptionFolderFavoriteLink, {
-		"ayu_experimental_folder_favorite_link",
-		"ayu_experimental_folder_favorite_link_description",
-	}},
-};
-
-// format: { category title, translation key }
-const std::map<QString, QString> CategoryTitleMap {
-	{ u"Chats"_q, u"ayu_experimental_category_chats"_q },
-	{ u"Messages"_q, u"ayu_experimental_category_messages"_q },
-	{ u"Profile"_q, u"ayu_experimental_category_profile"_q },
-	{ u"Stickers and emoji"_q, u"ayu_experimental_category_stickers_and_emoji"_q },
-	{ u"Media"_q, u"ayu_experimental_category_media"_q },
-	{ u"Notifications"_q, u"ayu_experimental_category_notifications"_q },
-	{ u"Interface"_q, u"ayu_experimental_category_interface"_q },
-	{ u"System"_q, u"ayu_experimental_category_system"_q },
-	{ u"Other"_q, u"ayu_experimental_category_misc"_q },
-};
-
-[[nodiscard]] QString TranslatedExperimental(
-		const QString &key,
-		const QString &fallback) {
-	const auto translated = Lang::GetInstance().getNonDefaultValue(
-		key.toUtf8());
-	return translated.isEmpty() ? fallback : translated;
-}
-
-[[nodiscard]] QString TranslatedCategoryTitle(const QString &title) {
-	const auto translation = CategoryTitleMap.find(title);
-	const auto key = (translation != end(CategoryTitleMap))
-		? translation->second
-		: QString();
-	return key.isEmpty()
-		? title
-		: TranslatedExperimental(key, title);
-}
 
 struct DecodeOptionsResult {
 	bool ok = false;
@@ -327,13 +131,7 @@ struct ResolvedReferrer {
 		if (!entry.section) {
 			continue;
 		}
-		if (entry.id == controlId) {
-			return {
-				.controlId = entry.id,
-				.section = entry.section,
-			};
-		}
-		if (entry.altIds.contains(controlId)) {
+		if (entry.id == controlId || entry.altIds.contains(controlId)) {
 			return {
 				.controlId = entry.id,
 				.section = entry.section,
@@ -345,22 +143,79 @@ struct ResolvedReferrer {
 	};
 }
 
-[[nodiscard]] QString OptionReferrer(const base::options::option<bool> &option) {
+[[nodiscard]] QString OptionReferrer(
+		const base::options::option<bool> &option) {
+	static const auto kReferrers = std::array<std::pair<QString, QString>, 6>{{
+		{ u"tabbed-panel-show-on-click"_q, u"ayu/showEmojiPopup"_q },
+		{ u"show-peer-id-below-about"_q, u"ayu/showPeerId"_q },
+		{ u"use-small-msg-bubble-radius"_q, u"ayu/messageBubbleRadius"_q },
+		{ u"unlimited-recent-stickers"_q, u"ayu/unlimitedRecentStickers"_q },
+		{ u"hide-ai-button"_q, u"ayu/showAiEditorButtonInMessageField"_q },
+		{ u"unlimited-message-width"_q, u"ayu/wideMultiplier"_q },
+	}};
 	const auto &id = option.id();
-	if (id == u"tabbed-panel-show-on-click"_q) {
-		return u"ayu/showEmojiPopup"_q;
-	} else if (id == u"show-peer-id-below-about"_q) {
-		return u"ayu/showPeerId"_q;
-	} else if (id == u"use-small-msg-bubble-radius"_q) {
-		return u"ayu/messageBubbleRadius"_q;
-	} else if (id == u"unlimited-recent-stickers"_q) {
-		return u"ayu/unlimitedRecentStickers"_q;
-	} else if (id == u"hide-ai-button"_q) {
-		return u"ayu/showAiEditorButtonInMessageField"_q;
-	} else if (id == u"unlimited-message-width"_q) {
-		return u"ayu/wideMultiplier"_q;
+	for (const auto &[optionId, referrer] : kReferrers) {
+		if (id == optionId) {
+			return referrer;
+		}
 	}
 	return QString();
+}
+
+enum class ImportResult {
+	Done,
+	Invalid,
+	Unsupported,
+};
+
+[[nodiscard]] ImportResult ImportOptions(const QString &text) {
+	const auto decoded = DecodeOptionsFromText(text.trimmed());
+	if (!decoded.ok) {
+		return ImportResult::Invalid;
+	}
+	return base::options::deserialize(decoded.json)
+		? ImportResult::Done
+		: ImportResult::Unsupported;
+}
+
+void ImportOptionsBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<Window::Controller*> window,
+		Fn<void()> imported) {
+	box->setTitle(rpl::single(u"Import experimental settings"_q));
+
+	const auto field = box->addRow(object_ptr<Ui::InputField>(
+		box,
+		st::defaultInputField,
+		Ui::InputField::Mode::NoNewlines,
+		rpl::single(u"Experimental settings code"_q)));
+
+	const auto save = [=] {
+		const auto result = ImportOptions(field->getLastText());
+		if (result == ImportResult::Invalid) {
+			field->showError();
+			box->showToast(u"This is not a valid "
+				"experimental settings code."_q);
+			return;
+		} else if (result == ImportResult::Unsupported) {
+			field->showError();
+			box->showToast(u"Experimental settings code is valid"
+				", but data format is not supported."_q);
+			return;
+		}
+		imported();
+		box->closeBox();
+		window->showToast(u"Experimental settings imported."_q);
+	};
+	field->submits() | rpl::on_next(save, field->lifetime());
+
+	box->addButton(tr::lng_settings_save(), save);
+	box->addButton(tr::lng_cancel(), [=] {
+		box->closeBox();
+	});
+	box->setFocusCallback([=] {
+		field->setFocusFast();
+	});
 }
 
 void SetupCopyDeepLink(
@@ -394,7 +249,10 @@ void SetupCopyDeepLink(
 		not_null<Ui::VerticalLayout*> container,
 		const QString &name,
 		const QString &description,
-		const style::SettingsButton &st) {
+		bool relevant) {
+	const auto &st = relevant
+		? st::settingsButtonNoIcon
+		: st::settingsOptionDisabled;
 	if (description.isEmpty()) {
 		return container->add(object_ptr<Button>(
 			container,
@@ -411,7 +269,9 @@ void SetupCopyDeepLink(
 		object_ptr<Ui::FlatLabel>(
 			container,
 			name,
-			st::settingsExperimentalTitle),
+			(relevant
+				? st::settingsExperimentalTitle
+				: st::settingsExperimentalTitleDisabled)),
 		titlePadding);
 	const auto about = container->add(
 		object_ptr<Ui::FlatLabel>(
@@ -450,18 +310,8 @@ QString AddOption(
 		rpl::producer<> reloadOptionsRequests,
 		rpl::producer<QString> query,
 		Fn<void(const QString&, not_null<QWidget*>)> registerHighlight) {
-	const auto translation = TranslationMap.find(option.id());
-	const auto name = (translation != TranslationMap.end())
-		? TranslatedExperimental(
-			translation->second.first,
-			option.name().isEmpty() ? option.id() : option.name())
-		: (option.name().isEmpty() ? option.id() : option.name());
-	const auto &description = (translation != TranslationMap.end()
-		&& !translation->second.second.isEmpty())
-			? TranslatedExperimental(
-				translation->second.second,
-				option.description())
-			: option.description();
+	const auto name = option.name().isEmpty() ? option.id() : option.name();
+	const auto &description = option.description();
 
 	const auto wrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -487,9 +337,7 @@ QString AddOption(
 		inner,
 		name,
 		description,
-		(!referrer.isEmpty() || option.relevant())
-			? st::settingsButtonNoIcon
-			: st::settingsOptionDisabled);
+		!referrer.isEmpty() || option.relevant());
 	if (!referrer.isEmpty()) {
 		button->addClickHandler([=] {
 			const auto resolved = ResolveReferrer(
@@ -541,13 +389,13 @@ QString AddOption(
 	}
 
 	const auto searchable = name + ' ' + description;
+	const auto terms = SearchWords(searchable);
 	std::move(
 		query
 	) | rpl::on_next([=](const QString &text) {
-		const auto trimmed = text.trimmed();
-		const auto matches = trimmed.isEmpty()
-			|| searchable.contains(trimmed, Qt::CaseInsensitive);
-		wrap->toggle(matches, anim::type::instant);
+		wrap->toggle(
+			MatchesWords(terms, SearchWords(text)),
+			anim::type::instant);
 	}, wrap->lifetime());
 
 	return searchable;
@@ -560,20 +408,10 @@ QString AddFavoriteLinkButton(
 		Fn<void(const QString&, not_null<QWidget*>)> registerHighlight) {
 	const auto option = &base::options::lookup<QString>(
 		Window::kOptionFolderFavoriteLink);
-	const auto translation = TranslationMap.find(option->id());
-	const auto name = (translation != TranslationMap.end())
-		? TranslatedExperimental(
-			translation->second.first,
-			option->name().isEmpty()
-				? option->id()
-				: option->name())
-		: (option->name().isEmpty() ? option->id() : option->name());
-	const auto &description = (translation != TranslationMap.end()
-		&& !translation->second.second.isEmpty())
-			? TranslatedExperimental(
-				translation->second.second,
-				option->description())
-			: option->description();
+	const auto name = option->name().isEmpty()
+		? option->id()
+		: option->name();
+	const auto &description = option->description();
 
 	const auto wrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -606,13 +444,13 @@ QString AddFavoriteLinkButton(
 	SetupCopyDeepLink(window, button, option->id());
 
 	const auto searchable = name + ' ' + description;
+	const auto terms = SearchWords(searchable);
 	std::move(
 		query
 	) | rpl::on_next([=](const QString &text) {
-		const auto trimmed = text.trimmed();
-		const auto matches = trimmed.isEmpty()
-			|| searchable.contains(trimmed, Qt::CaseInsensitive);
-		wrap->toggle(matches, anim::type::instant);
+		wrap->toggle(
+			MatchesWords(terms, SearchWords(text)),
+			anim::type::instant);
 	}, wrap->lifetime());
 
 	return searchable;
@@ -679,6 +517,7 @@ void SetupExperimental(
 				Dialogs::kOptionForumHideChatsList,
 				Dialogs::kOptionDialogsUnreadOnTop,
 				Dialogs::Ui::kOptionDialogsMuteIcon,
+				kOptionUseNewChatView,
 				kOptionAutoScrollInactiveChat,
 				kModerateCommonGroups,
 				Info::kClassicProfileScroll,
@@ -734,9 +573,12 @@ void SetupExperimental(
 				Core::kOptionFractionalScalingEnabled,
 				Core::kOptionHighDpiDownscale,
 				Ui::GL::kOptionUseQtRhi,
+				Ui::GL::kOptionForceANGLE,
 				Ui::GL::kOptionEnableVulkanRhi,
 				Core::kOptionFreeType,
-				Ui::kOptionQScroller,
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+				Ui::kOptionKineticScroller,
+#endif
 				Window::kOptionDisableTouchbar,
 				Window::kOptionNewWindowsSizeAsFirst,
 			}
@@ -783,20 +625,24 @@ void SetupExperimental(
 		Ui::AddSkip(inner);
 		Ui::AddDivider(inner);
 
+		auto terms = std::vector<QStringList>();
+		for (const auto &entry : searchable) {
+			terms.push_back(SearchWords(entry));
+		}
 		rpl::duplicate(
 			query
 		) | rpl::on_next([=](const QString &text) {
-			const auto trimmed = text.trimmed();
-			const auto matches = trimmed.isEmpty()
-				|| ranges::any_of(searchable, [&](const QString &entry) {
-					return entry.contains(trimmed, Qt::CaseInsensitive);
+			const auto words = SearchWords(text);
+			const auto matches = words.isEmpty()
+				|| ranges::any_of(terms, [&](const QStringList &entry) {
+					return MatchesWords(entry, words);
 				});
 			wrap->toggle(matches, anim::type::instant);
 		}, wrap->lifetime());
 	};
 
 	for (const auto &category : categories) {
-		addCategory(TranslatedCategoryTitle(category.title), [&](
+		addCategory(category.title, [&](
 				not_null<Ui::VerticalLayout*> inner,
 				std::vector<QString> &searchable) {
 			for (const auto name : category.options) {
@@ -805,7 +651,7 @@ void SetupExperimental(
 		});
 	}
 
-	addCategory(TranslatedCategoryTitle(u"Other"_q), [&](
+	addCategory(u"Other"_q, [&](
 			not_null<Ui::VerticalLayout*> inner,
 			std::vector<QString> &searchable) {
 		if (base::options::lookup<bool>(kOptionFastButtonsMode).value()) {
@@ -848,25 +694,23 @@ void Experimental::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 			});
 		},
 		&st::menuIconCopy);
-	if (!DecodeOptionsFromText(QGuiApplication::clipboard()->text()).ok) {
-		return;
-	}
+	const auto reload = [=] {
+		_reloadOptionsRequests.fire({});
+	};
 	addAction(
 		u"Import"_q,
 		[=] {
-			const auto decoded = DecodeOptionsFromText(
+			const auto result = ImportOptions(
 				QGuiApplication::clipboard()->text());
-			if (!decoded.ok) {
-				window->showToast(u"Clipboard does not contain "
-					"a valid experimental settings code."_q);
+			if (result == ImportResult::Invalid) {
+				window->show(Box(ImportOptionsBox, window, reload));
 				return;
-			}
-			if (!base::options::deserialize(decoded.json)) {
+			} else if (result == ImportResult::Unsupported) {
 				window->showToast(u"Experimental settings code is valid"
 					", but data format is not supported."_q);
 				return;
 			}
-			_reloadOptionsRequests.fire({});
+			reload();
 			window->showToast(u"Experimental settings imported "
 				"from code in clipboard."_q);
 		},
@@ -892,32 +736,17 @@ void Experimental::showFinished() {
 
 base::weak_qptr<Ui::RpWidget> Experimental::createPinnedToTop(
 		not_null<QWidget*> parent) {
-	_searchController = std::make_unique<Ui::SearchFieldController>(
-		_query.current());
-	auto rowView = _searchController->createRowView(
-		parent,
-		st::infoLayerMediaSearch);
-	_searchField = rowView.field;
-
-	const auto searchContainer = Ui::CreateChild<Ui::FixedHeightWidget>(
-		parent.get(),
-		st::infoLayerMediaSearch.height);
-	const auto wrap = rowView.wrap.release();
-	wrap->setParent(searchContainer);
-	wrap->show();
-
-	searchContainer->widthValue(
-	) | rpl::on_next([=](int width) {
-		wrap->resizeToWidth(width);
-		wrap->moveToLeft(0, 0);
-	}, searchContainer->lifetime());
+	auto search = CreateSectionSearchRow(parent, _query.current());
+	_searchController = std::move(search.controller);
+	const auto row = search.row;
+	_searchField = search.field;
 
 	_searchController->queryValue(
 	) | rpl::on_next([=](QString text) {
 		_query = std::move(text);
-	}, searchContainer->lifetime());
+	}, row->lifetime());
 
-	return base::make_weak(not_null<Ui::RpWidget*>{ searchContainer });
+	return base::make_weak(row);
 }
 
 void Experimental::setupContent() {

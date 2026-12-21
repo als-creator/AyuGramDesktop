@@ -8,9 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/chat_filters_tabs_strip.h"
 
 #include "api/api_chat_filters_remove_manager.h"
-#include "boxes/choose_filter_box.h"
 #include "boxes/filters/edit_filter_box.h"
-#include "boxes/news_feed_edit_box.h"
+#include "boxes/choose_filter_box.h"
 #include "boxes/premium_limits_box.h"
 #include "core/application.h"
 #include "core/shortcuts.h"
@@ -23,20 +22,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "menu/menu_mark_as_read.h"
 #include "settings/sections/settings_folders.h"
 #include "ui/widgets/menu/menu_action.h"
-#include "ui/filter_icons.h"
-#include "ui/power_saving.h"
-#include "ui/ui_utility.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/chat_filters_tabs_slider_reorder.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/chat_filters_tabs_slider_reorder.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/slide_wrap.h"
+#include "ui/filter_icons.h"
+#include "ui/power_saving.h"
+#include "ui/ui_utility.h"
 #include "window/window_controller.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_dialogs.h" // dialogsSearchTabs
 #include "styles/style_media_player.h" // mediaPlayerMenuCheck
 #include "styles/style_menu_icons.h"
@@ -54,7 +54,9 @@ struct State final {
 	Ui::Animations::Simple animation;
 	std::optional<FilterId> lastFilterId = std::nullopt;
 	rpl::lifetime rebuildLifetime;
+	rpl::lifetime titleIconsLifetime;
 	rpl::lifetime reorderLifetime;
+	rpl::event_stream<> titleIconResolved;
 	base::unique_qptr<Ui::PopupMenu> menu;
 
 	Api::RemoveComplexChatFilter removeApi;
@@ -62,6 +64,7 @@ struct State final {
 
 	std::unique_ptr<Ui::ChatsFiltersTabsReorder> reorder;
 	bool ignoreRefresh = false;
+	bool ignoreActivation = false;
 };
 
 void ShowMenu(
@@ -84,54 +87,16 @@ void ShowMenu(
 		st::popupMenuWithIcons);
 	const auto addAction = Ui::Menu::CreateAddActionCallback(
 		state->menu.get());
-	const auto tabsFilters = &session->data().chatsFilters();
 
-	// AyuGram: "make this tab the main one". It is offered for the news
-	// feed tab and for the real folders, and it is reset from the "All" tab.
-	const auto primaryId = tabsFilters->primaryId();
-	const auto setPrimary = [=](FilterId value) {
-		tabsFilters->setPrimaryId(value);
-	};
-	if (id && id != primaryId) {
-		addAction(
-			tr::ayu_MakeTabMain(tr::now),
-			[=] { setPrimary(id); },
-			&st::menuIconFave);
-	} else if (primaryId) {
-		addAction(
-			tr::ayu_ResetMainTab(tr::now),
-			[=] { setPrimary(FilterId()); },
-			&st::menuIconUnfave);
-	}
-
-	if (id == kNewsFeedFilterId) {
-		addAction(
-			tr::ayu_NewsFeedEdit(tr::now),
-			[=] { EditNewsFeedFilter(controller); },
-			&st::menuIconEdit);
-
-		Window::MenuAddMarkAsReadChatListAction(
-			controller,
-			[=] { return session->data().chatsFilters().chatsList(id); },
-			addAction);
-
-		auto hideTab = [=] {
-			session->data().chatsFilters().setNewsFeedEnabled(false);
-		};
-		addAction({
-			.text = tr::ayu_NewsFeedHide(tr::now),
-			.handler = std::move(hideTab),
-			.icon = &st::menuIconDeleteAttention,
-			.isAttention = true,
-		});
-	} else if (id) {
+	if (id) {
 		addAction(
 			tr::lng_filters_context_edit(tr::now),
 			[=] { EditExistingFilter(controller, id); },
 			&st::menuIconEdit);
 
-		Window::MenuAddMarkAsReadChatListAction(
+		MarkAsReadMenu::AddChatListAction(
 			controller,
+			MarkAsReadMenu::ChatListKind::Folder,
 			[=] { return session->data().chatsFilters().chatsList(id); },
 			addAction);
 
@@ -145,17 +110,6 @@ void ShowMenu(
 			.isAttention = true,
 		});
 	} else {
-		auto customUnreadState = [=] {
-			return Data::MainListMapUnreadState(
-				session,
-				session->data().chatsList()->unreadState());
-		};
-		Window::MenuAddMarkAsReadChatListAction(
-			controller,
-			[=] { return session->data().chatsList(); },
-			addAction,
-			std::move(customUnreadState));
-
 		auto openFiltersSettings = [=] {
 			const auto filters = &session->data().chatsFilters();
 			if (filters->suggestedLoaded()) {
@@ -173,6 +127,12 @@ void ShowMenu(
 			tr::lng_filters_setup_menu(tr::now),
 			std::move(openFiltersSettings),
 			&st::menuIconEdit);
+
+		MarkAsReadMenu::AddChatListAction(
+			controller,
+			MarkAsReadMenu::ChatListKind::AllChats,
+			[=] { return session->data().chatsList(); },
+			addAction);
 	}
 	if (state->menu->empty()) {
 		state->menu = nullptr;
@@ -194,12 +154,9 @@ void ShowFiltersListMenu(
 		st::popupMenuWithIcons);
 
 	const auto reorderAll = session->user()->isPremium();
-	// AyuGram: shift the folders limit by the built-in news feed tab,
-	// which is not a real folder and is never premium-locked.
-	const auto newsOffset = session->data().chatsFilters().newsFeedOffset();
 	const auto maxLimit = (reorderAll ? 1 : 0)
 		+ Data::PremiumLimits(session).dialogFiltersCurrent();
-	const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit + newsOffset;
+	const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
 
 	for (auto i = 0; i < list.size(); ++i) {
 		const auto title = list[i].title();
@@ -214,17 +171,14 @@ void ShowFiltersListMenu(
 		const auto icon = (i == active)
 			? &st::mediaPlayerMenuCheck
 			: nullptr;
-		const auto action = Ui::Menu::CreateAction(
-			state->menu->menu(),
-			text,
-			callback);
 		auto item = base::make_unique_q<Ui::Menu::Action>(
 			state->menu->menu(),
 			state->menu->st().menu,
-			action,
+			text,
+			callback,
 			icon,
 			icon);
-		action->setEnabled(i < premiumFrom);
+		item->setEnabled(i < premiumFrom);
 		if (!title.text.empty()) {
 			const auto context = Core::TextContext({
 				.session = session,
@@ -279,47 +233,6 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				? st::dialogsSearchTabs
 				: st::chatsFiltersTabs));
 	const auto state = wrap->lifetime().make_state<State>();
-
-	// AyuGram: a visible button that shows / hides the built-in news
-	// feed tab. It is created only for the chats list, which is the only
-	// place where the tab can be reached, so that the other users of the
-	// strip (share box, peer menu) are not affected. The container is its
-	// parent, so it lives and dies with the strip.
-	Ui::IconButton *newsFeedButton = nullptr;
-	if (trackActiveFilterAndUnreadAndReorder) {
-		newsFeedButton = new Ui::IconButton(container, st::newsFeedToggle);
-		const auto button = newsFeedButton;
-		button->setIconOverride(
-			&st::menuIconChannel,
-			&st::menuIconChannel);
-		button->setClickedCallback([=] {
-			const auto filters = &session->data().chatsFilters();
-			const auto enabled = !filters->newsFeedEnabled();
-			filters->setNewsFeedEnabled(enabled);
-			if (enabled) {
-				controller->setActiveChatsFilter(kNewsFeedFilterId);
-			} else if (controller->activeChatsFilterCurrent()
-				== kNewsFeedFilterId) {
-				controller->setActiveChatsFilter(FilterId());
-			}
-		});
-		const auto updateButton = [=] {
-			const auto enabled = session->data().chatsFilters()
-				.newsFeedEnabled();
-			std::optional<QColor> color;
-			if (enabled) {
-				color = st::dialogsUnreadBg->c;
-			}
-			button->setIconColorOverride(color);
-			button->setToolTip(enabled
-				? tr::ayu_NewsFeedHide(tr::now)
-				: tr::ayu_NewsFeedToggle(tr::now));
-		};
-		session->data().chatsFilters().changed(
-		) | rpl::on_next(updateButton, wrap->lifetime());
-		updateButton();
-		button->show();
-	}
 	const auto reassignUnreadValue = [=] {
 		state->reorderLifetime.destroy();
 		const auto &list = session->data().chatsFilters().list();
@@ -484,24 +397,56 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			return On(PowerSaving::kEmojiChat)
 				|| controller->isGifPausedAtLeastFor(pauseLevel);
 		};
-		const auto sectionsChanged = slider->setSectionsAndCheckChanged(
-			ranges::views::all(
-				list
-			) | ranges::views::transform([](const Data::ChatFilter &filter) {
-				auto title = filter.title();
-				return title.text.empty()
-					? TextWithEntities{ tr::lng_filters_all_short(tr::now) }
-					: title.isStatic
-					? Data::ForceCustomEmojiStatic(title.text)
-					: title.text;
-			}) | ranges::to_vector, context, paused);
-		slider->setSectionIcons(ranges::views::all(
-			list
-		) | ranges::views::transform([](const Data::ChatFilter &filter) {
-			return LookupFilterIcon(filter.id()
+		const auto withIcons = HorizontalChatsFiltersTabsMode(
+			Core::App().settings().chatFiltersTabsMode()
+		) != ChatsFiltersTabsMode::TextOnly;
+		state->titleIconsLifetime.destroy();
+		auto titles = std::vector<TextWithEntities>();
+		auto icons = std::vector<ChatsFiltersTabs::SectionIcon>();
+		titles.reserve(list.size());
+		icons.reserve(list.size());
+		const auto refreshIcons = [=] {
+			state->titleIconResolved.fire({});
+		};
+		const auto allChats = tr::lng_filters_all_short(tr::now);
+		using Data::ForceCustomEmojiStatic;
+		for (const auto &filter : list) {
+			auto title = filter.title();
+			const auto titleIcon = (withIcons && filter.id())
+				? ResolveFilterTitleIcon(
+					session,
+					filter,
+					title,
+					slider,
+					state->titleIconsLifetime,
+					refreshIcons)
+				: FilterTitleIcon();
+			auto label = title.empty()
+				? tr::marked(allChats)
+				: FilterTitleWithoutIcon(
+					std::move(title.text),
+					titleIcon);
+			titles.push_back(title.isStatic
+				? ForceCustomEmojiStatic(std::move(label))
+				: std::move(label));
+			const auto fallback = LookupFilterIcon(filter.id()
 				? ComputeFilterIcon(filter)
 				: FilterIcon::All).tabs.get();
-		}) | ranges::to_vector);
+			icons.push_back({
+				fallback,
+				MakeFilterEmojiIcon(
+					slider,
+					titleIcon,
+					title.isStatic,
+					paused),
+			});
+		}
+		const auto sectionsChanged
+			= slider->setSectionsAndCheckChanged(
+				std::move(titles),
+				context,
+				paused);
+		slider->setSectionIcons(std::move(icons));
 		if (!sectionsChanged) {
 			return;
 		}
@@ -509,16 +454,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		slider->fitWidthToSections();
 		{
 			const auto reorderAll = session->user()->isPremium();
-			// AyuGram: the built-in news feed tab takes no folder slot,
-			// so index-based limits are shifted by it and it is pinned
-			// right after "All", where it is always inserted.
-			const auto newsOffset = session->data().chatsFilters()
-				.newsFeedOffset();
 			const auto maxLimit = (reorderAll ? 1 : 0)
 				+ Data::PremiumLimits(session).dialogFiltersCurrent();
-			const auto premiumFrom = (reorderAll ? 0 : 1)
-				+ maxLimit
-				+ newsOffset;
+			const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
 			slider->setLockedFrom((premiumFrom >= list.size())
 				? 0
 				: premiumFrom);
@@ -531,12 +469,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				if (!reorderAll) {
 					state->reorder->addPinnedInterval(0, 1);
 				}
-				if (newsOffset) {
-					state->reorder->addPinnedInterval(1, 1);
-				}
 				state->reorder->addPinnedInterval(
 					premiumFrom,
-					std::max(1, int(list.size()) - maxLimit - newsOffset));
+					std::max(1, int(list.size()) - maxLimit));
 			}
 		}
 		if (trackActiveFilterAndUnreadAndReorder) {
@@ -577,7 +512,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				const auto &list = session->data().chatsFilters().list();
 				for (auto i = 0; i < list.size(); ++i) {
 					if (list[i].id() == id) {
+						state->ignoreActivation = true;
 						slider->setActiveSection(i);
+						state->ignoreActivation = false;
 						scrollToIndex(i, anim::type::normal);
 						break;
 					}
@@ -597,7 +534,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				state->lastFilterId = filter.id();
 				scrollToIndex(index, anim::type::normal);
 			}
-			applyFilter(filter);
+			if (!state->ignoreActivation) {
+				applyFilter(filter);
+			}
 		}, state->rebuildLifetime);
 		slider->contextMenuRequested() | rpl::on_next([=](int index) {
 			if (trackActiveFilterAndUnreadAndReorder) {
@@ -611,9 +550,7 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 					[=](int i) { slider->setActiveSection(i); });
 			}
 		}, state->rebuildLifetime);
-		wrap->toggle(
-			(list.size() > 1) || newsFeedButton,
-			anim::type::instant);
+		wrap->toggle((list.size() > 1), anim::type::instant);
 
 		if (state->reorder) {
 			state->reorder->start();
@@ -623,17 +560,15 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		session->data().chatsFilters().changed(),
 		Data::AmPremiumValue(session) | rpl::to_empty
 	) | rpl::on_next(rebuild, wrap->lifetime());
+	state->titleIconResolved.events(
+	) | rpl::on_next(rebuild, wrap->lifetime());
 	Core::App().settings().chatFiltersTabsModeValue(
 	) | rpl::on_next([=](ChatsFiltersTabsMode mode) {
 		slider->setTabsMode(HorizontalChatsFiltersTabsMode(mode));
+		rebuild();
 		scrollToIndex(slider->activeSection(), anim::type::instant);
 	}, wrap->lifetime());
 	rebuild();
-	if (newsFeedButton) {
-		// AyuGram: keep the row visible even when a single tab is left,
-		// otherwise the news feed button would become unreachable.
-		wrap->toggle(true, anim::type::instant);
-	}
 
 	session->data().chatsFilters().isChatlistChanged(
 	) | rpl::on_next([=](FilterId id) {
@@ -652,19 +587,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		parent->widthValue() | rpl::filter(rpl::mappers::_1 > 0),
 		slider->heightValue() | rpl::filter(rpl::mappers::_1 > 0)
 	) | rpl::on_next([=](int w, int h) {
-		// AyuGram: the news feed button is placed at the right end of
-		// the row, so the tabs area is shortened to make room for it.
-		const auto right = newsFeedButton
-			? (newsFeedButton->width() + st::dialogsFilterPadding.x() * 2)
-			: 0;
-		scroll->resize(w - right, h);
+		scroll->resize(w, h);
 		container->resize(w, h);
 		wrap->resize(w, h);
-		if (newsFeedButton) {
-			newsFeedButton->moveToLeft(
-				w - newsFeedButton->width() - st::dialogsFilterPadding.x(),
-				(h - newsFeedButton->height()) / 2);
-		}
 	}, wrap->lifetime());
 
 	if (handleKeyboardSwitch) {
