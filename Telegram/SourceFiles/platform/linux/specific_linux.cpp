@@ -669,6 +669,11 @@ bool SkipTaskbarSupported() {
 }
 
 QString ExecutablePathForShortcuts() {
+	// AppImage: use the stable .AppImage path, not the temporary mount path.
+	const auto appimage = qEnvironmentVariable("APPIMAGE");
+	if (!appimage.isEmpty() && QFileInfo::exists(appimage)) {
+		return appimage;
+	}
 	if (Core::UpdaterDisabled()) {
 		const auto &arguments = Core::Launcher::Instance().arguments();
 		if (!arguments.isEmpty()) {
