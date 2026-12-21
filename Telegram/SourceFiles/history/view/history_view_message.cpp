@@ -1579,9 +1579,12 @@ QSize Message::performCountOptimalSize() {
 		auto mediaOnTop = (mediaDisplayed && media->isBubbleTop()) || (entry && entry->isBubbleTop());
 		maxWidth = textualWidth;
 		auto nonTextMax = 0;
+		const auto effectiveMsgMaxWidth = int(st::msgMaxWidth * (AyuSettings::getInstance().adaptiveChatWidth()
+			? std::max(AyuSettings::getInstance().wideMultiplier(), 1.6)
+			: 1.0));
 		if (isCommentsRootView()) {
-			maxWidth = std::max(maxWidth, st::msgMaxWidth);
-			accumulate_max(nonTextMax, st::msgMaxWidth);
+			maxWidth = std::max(maxWidth, effectiveMsgMaxWidth);
+			accumulate_max(nonTextMax, effectiveMsgMaxWidth);
 		}
 		minHeight = withVisibleText
 			? hasRichPage()
@@ -1593,7 +1596,7 @@ QSize Message::performCountOptimalSize() {
 				+ _reactions->maxWidth()
 				+ st::msgPadding.right();
 			const auto reactionsLimited = std::min(
-				st::msgMaxWidth,
+				effectiveMsgMaxWidth,
 				reactionsMaxWidth);
 			accumulate_max(maxWidth, reactionsLimited);
 			accumulate_max(nonTextMax, reactionsLimited);

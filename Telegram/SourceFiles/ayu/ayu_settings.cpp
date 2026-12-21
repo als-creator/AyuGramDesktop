@@ -678,6 +678,13 @@ void AyuSettings::setWideMultiplier(double val) {
 	save();
 }
 
+void AyuSettings::setAdaptiveChatWidth(bool val) {
+	if (_adaptiveChatWidth.current() == val) return;
+	_adaptiveChatWidth = val;
+	// Width is applied during layout; restart may be needed for full effect.
+	save();
+}
+
 void AyuSettings::setSpoofWebviewAsAndroid(bool val) {
 	if (_spoofWebviewAsAndroid.current() == val) return;
 	_spoofWebviewAsAndroid = val;
@@ -1173,6 +1180,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"messageBubbleRadius", s._messageBubbleRadius.current()},
 		{"disableOpenLinkWarning", s._disableOpenLinkWarning.current()},
 		{"wideMultiplier", s._wideMultiplier.current()},
+		{"adaptiveChatWidth", s._adaptiveChatWidth.current()},
 		{"spoofWebviewAsAndroid", s._spoofWebviewAsAndroid.current()},
 		{"increaseWebviewHeight", s._increaseWebviewHeight.current()},
 		{"increaseWebviewWidth", s._increaseWebviewWidth.current()},
@@ -1289,6 +1297,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._messageBubbleRadius = ValueOr(j, "messageBubbleRadius", defaults._messageBubbleRadius.current());
 	s._disableOpenLinkWarning = ValueOr(j, "disableOpenLinkWarning", defaults._disableOpenLinkWarning.current());
 	s._wideMultiplier = ValueOr(j, "wideMultiplier", defaults._wideMultiplier.current());
+	s._adaptiveChatWidth = ValueOr(j, "adaptiveChatWidth", defaults._adaptiveChatWidth.current());
 	s._spoofWebviewAsAndroid = ValueOr(j, "spoofWebviewAsAndroid", defaults._spoofWebviewAsAndroid.current());
 	s._increaseWebviewHeight = ValueOr(j, "increaseWebviewHeight", defaults._increaseWebviewHeight.current());
 	s._increaseWebviewWidth = ValueOr(j, "increaseWebviewWidth", defaults._increaseWebviewWidth.current());

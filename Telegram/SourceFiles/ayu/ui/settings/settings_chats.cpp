@@ -314,6 +314,13 @@ void BuildWideMessagesMultiplier(
 		},
 	});
 
+	ayu.addSettingToggle({
+		.id = u"ayu/adaptiveChatWidth"_q,
+		.title = tr::lng_settings_adaptive_wide(),
+		.getter = &AyuSettings::adaptiveChatWidth,
+		.setter = &AyuSettings::setAdaptiveChatWidth,
+	});
+
 	builder.addSkip();
 	builder.addDividerText(tr::ayu_SettingsWideMultiplierDescription());
 	builder.addSkip();

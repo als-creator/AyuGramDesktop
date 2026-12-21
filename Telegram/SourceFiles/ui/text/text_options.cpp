@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/text/text_options.h"
 
+#include "ayu/ayu_settings.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_window.h"
 
@@ -105,9 +107,12 @@ TextParseOptions WebpageDescriptionOptions = {
 void InitTextOptions() {
 	TextDialogOptions.maxw = st::columnMaximalWidthLeft * 2;
 	WebpageTitleOptions.maxh = st::webPageTitleFont->height * 2;
+	const auto effectiveMsgMaxWidth = int(st::msgMaxWidth * (AyuSettings::getInstance().adaptiveChatWidth()
+		? std::max(AyuSettings::getInstance().wideMultiplier(), 1.6)
+		: 1.0));
 	WebpageTitleOptions.maxw
 		= WebpageDescriptionOptions.maxw
-		= st::msgMaxWidth
+		= effectiveMsgMaxWidth
 		- st::msgPadding.left()
 		- st::messageQuoteStyle.padding.left()
 		- st::messageQuoteStyle.padding.right()
