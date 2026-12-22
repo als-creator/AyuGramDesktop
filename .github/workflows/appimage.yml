@@ -57,7 +57,7 @@ jobs:
           DOCKERFILE=$(DEBUG= LTO= poetry run gen_dockerfile)
           echo "$DOCKERFILE" > Dockerfile
           # Workaround: serde 1.0.229 was yanked on crates.io (wallet-engine pins it).
-          sed -i "s/=1\\.0\\.229/1.0.228/g" Dockerfile
+          sed -i "s/=1\\.0\\.229/1.0/g" Dockerfile
           rm -rf __pycache__
 
       - name: Free up some disk space.
