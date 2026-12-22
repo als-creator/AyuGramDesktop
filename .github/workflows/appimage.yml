@@ -56,8 +56,8 @@ jobs:
           poetry install
           DOCKERFILE=$(DEBUG= LTO= poetry run gen_dockerfile)
           echo "$DOCKERFILE" > Dockerfile
-          # Workaround: serde 1.0.229 was yanked on crates.io (wallet-engine pins it).
-          sed -i "s/=1\\.0\\.229/1.0/g" Dockerfile
+          # Workaround: serde 1.0.229 is yanked on crates.io (wallet-engine pins it).
+          sed -i "s|git apply ../patches/wallet-engine.patch|git apply ../patches/wallet-engine.patch\nfind . -name Cargo.toml -exec sed -i 's/=1.0.229/1.0/g' {} +|g" Dockerfile
           rm -rf __pycache__
 
       - name: Free up some disk space.
