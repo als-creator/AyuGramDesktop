@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "data/data_forward_options.h"
+
 #include "base/qt/qt_compare.h"
 #include "data/data_msg_id.h"
 #include "data/data_peer_id.h"

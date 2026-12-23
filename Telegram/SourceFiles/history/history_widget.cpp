@@ -5083,18 +5083,11 @@ void HistoryWidget::unreadCountUpdated() {
 			}
 		});
 	} else {
-		// AyuGram-changed: with the unified chat option a forum is opened
-		// as a plain chat, so the button shows the total unread count of
-		// all its topics instead of nothing. History::forumChanged
-		// forwards every topic unread change as UnreadView, so the value
-		// follows the reading position without a separate subscription.
-		const auto unifiedForum = _history->isForum()
-			&& AyuSettings::getInstance().chatListNoNestedTopics();
-		const auto hideCounter = (_history->isForum() && !unifiedForum)
+		const auto hideCounter = _history->isForum()
 			|| !_history->trackUnreadMessages();
 		_cornerButtons.updateJumpDownVisibility(hideCounter
 			? 0
-			: (unifiedForum || _history->amMonoforumAdmin())
+			: _history->amMonoforumAdmin()
 			? _history->chatListUnreadState().messages
 			: _history->chatListBadgesState().unreadCounter);
 	}
@@ -9037,14 +9030,8 @@ void HistoryWidget::updateHistoryGeometry(
 		bool initial,
 		bool loadedDown,
 		const ScrollChange &change) {
-	// AyuGram: laying the list out resizes it and may pull it back to the
-	// end; that is the app's own scrolling, so mark it as such for the whole
-	// update and keep the auto-advance carousel from turning on it.
-	const auto wasSynteticScrollEvent = _synteticScrollEvent;
-	_synteticScrollEvent = true;
 	const auto guard = gsl::finally([&] {
 		_itemRevealPending.clear();
-		_synteticScrollEvent = wasSynteticScrollEvent;
 	});
 	if (!_history
 		|| (initial && _historyInited)
@@ -9774,110 +9761,7 @@ void HistoryWidget::mousePressEvent(QMouseEvent *e) {
 		|| (isReadyToForward && e->button() == Qt::LeftButton)) {
 		editDraftOptions();
 	} else if (isReadyToForward) {
-		// AyuGram-changed: forward panel context menu (mode + grouping).
-		using Options = Data::ForwardOptions;
-		using GOptions = Data::GroupingOptions;
-		const auto &draftRef = _forwardPanel->draft();
-		const auto currentOptions = draftRef.options;
-		const auto currentGrouping = draftRef.groupOptions;
-		const auto count = int(draftRef.items.size());
-		const auto hasMediaToGroup = [&] {
-			if (count < 2) {
-				return false;
-			}
-			auto grouppableMediaCount = 0;
-			for (const auto &item : draftRef.items) {
-				if (item->media() && item->media()->canBeGrouped()) {
-					grouppableMediaCount++;
-				} else {
-					grouppableMediaCount = 0;
-				}
-				if (grouppableMediaCount > 1) {
-					return true;
-				}
-			}
-			return false;
-		}();
-		const auto setForward = [=](Options options, GOptions grouping) {
-			_history->setForwardDraft(MsgId(), PeerId(), {
-				.ids = session().data().itemsToIds(_forwardPanel->items()),
-				.options = options,
-				.groupOptions = grouping,
-			});
-			updateForwarding();
-		};
-		const auto rememberMode = [&](int value) {
-			if (AyuSettings::getInstance().forwardRememberMode()) {
-				AyuSettings::getInstance().setForwardMode(value);
-			}
-		};
-		const auto rememberGrouping = [&](int value) {
-			if (AyuSettings::getInstance().forwardRememberMode()) {
-				AyuSettings::getInstance().setForwardGroupingMode(value);
-			}
-		};
-		_menu = base::make_unique_q<Ui::PopupMenu>(this);
-		if (currentOptions != Options::PreserveInfo) {
-			_menu->addAction(
-				tr::ayu_ForwardMenu_Quoted(tr::now),
-				[=] {
-					setForward(Options::PreserveInfo, currentGrouping);
-					rememberMode(0);
-				});
-		}
-		if (currentOptions != Options::NoSenderNames) {
-			_menu->addAction(
-				tr::ayu_ForwardMenu_Unquoted(tr::now),
-				[=] {
-					setForward(Options::NoSenderNames, currentGrouping);
-					rememberMode(1);
-				});
-		}
-		const auto hasCaptions = [&] {
-			for (const auto &item : draftRef.items) {
-				if (item->media()
-					&& !item->originalText().text.isEmpty()
-					&& item->media()->allowsEditCaption()) {
-					return true;
-				}
-			}
-			return false;
-		}();
-		if (currentOptions != Options::NoNamesAndCaptions && hasCaptions) {
-			_menu->addAction(
-				tr::ayu_ForwardMenu_Uncaptioned(tr::now),
-				[=] {
-					setForward(Options::NoNamesAndCaptions, currentGrouping);
-					rememberMode(2);
-				});
-		}
-		if (hasMediaToGroup && count > 1) {
-			_menu->addSeparator();
-			const auto addGrouping = [&](GOptions option, QString text, int value) {
-				if (currentGrouping == option) {
-					return;
-				}
-				_menu->addAction(
-					std::move(text),
-					[=] {
-						setForward(currentOptions, option);
-						rememberGrouping(value);
-					});
-			};
-			addGrouping(
-				GOptions::GroupAsIs,
-				tr::ayu_ForwardGroupingMode_PreserveAlbums(tr::now),
-				0);
-			addGrouping(
-				GOptions::RegroupAll,
-				tr::ayu_ForwardGroupingMode_Regroup(tr::now),
-				1);
-			addGrouping(
-				GOptions::Separate,
-				tr::ayu_ForwardGroupingMode_Separate(tr::now),
-				2);
-		}
-		_menu->popup(QCursor::pos());
+		_forwardPanel->editToNextOption();
 	} else if (_kbReplyTo) {
 		controller()->showPeerHistory(
 			_kbReplyTo->history()->peer->id,
@@ -12353,14 +12237,13 @@ bool HistoryWidget::touchScroll(const QPoint &delta) {
 }
 
 void HistoryWidget::synteticScrollToY(int y) {
-	const auto was = _synteticScrollEvent;
 	_synteticScrollEvent = true;
 	if (_scroll->scrollTop() == y) {
 		visibleAreaUpdated();
 	} else {
 		_scroll->scrollToY(y);
 	}
-	_synteticScrollEvent = was;
+	_synteticScrollEvent = false;
 }
 
 HistoryWidget::~HistoryWidget() {

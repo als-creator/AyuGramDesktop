@@ -27,8 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QPainterPath>
 
-class QWheelEvent;
-
 struct ClickContext;
 struct ClickHandlerContext;
 struct HistorySelectedTextParts;
@@ -83,7 +81,6 @@ namespace Ui {
 class ChatTheme;
 class ChatStyle;
 class ElasticScroll;
-struct ElasticScrollPosition;
 class PopupMenu;
 struct ChatPaintContext;
 class PathShiftGradient;
@@ -577,19 +574,6 @@ private:
 
 	void setupSharingDisallowed();
 	void setupSwipeReplyAndBack();
-	// AyuGram: the chat list turns like a carousel, but only by the user's
-	// own wheel -- nothing continues on its own and no timer runs behind
-	// the user's back. Each roll past an edge of the chat is counted, and
-	// the second one in a row steps over, see checkAutoAdvanceWheel(). A
-	// single stray roll never turns the carousel, so it cannot skip
-	// through chat after chat and the last message stays readable.
-	static constexpr int kAutoAdvanceTicks = 2;
-	void checkAutoAdvanceScroll(Ui::ElasticScrollPosition position);
-	void checkAutoAdvanceWheel(not_null<QWheelEvent*> event);
-	void autoAdvanceNextChannel();
-	void autoAdvancePreviousChannel();
-	void resetAutoAdvanceTicks();
-	[[nodiscard]] History *findAutoAdvanceTarget(bool forward) const;
 	[[nodiscard]] bool hasCopyRestriction(HistoryItem *item = nullptr) const;
 	[[nodiscard]] bool hasCopyMediaRestriction(
 		not_null<HistoryItem*> item) const;
@@ -608,22 +592,6 @@ private:
 	HistoryItem *_accessibilityFocusedItem = nullptr;
 	HistoryItem *_accessibilitySelectionAnchor = nullptr;
 	bool _announceFirstMessages = false;
-	// AyuGram: how many wheel rolls past an edge of the chat have been
-	// counted in a row, kept separately for the two directions. The
-	// carousel turns on the second one, see checkAutoAdvanceWheel(), so a
-	// single stray roll never moves the list and the last (or first)
-	// message stays readable. Both are dropped as soon as the edge is left.
-	int _autoAdvanceForwardTicks = 0;
-	int _autoAdvanceBackwardTicks = 0;
-	// AyuGram: a cached copy of "whether the carousel is limited to
-	// broadcast channels". It is cached and refreshed together with
-	// _autoAdvanceEnabled, for the same reason.
-	bool _autoAdvanceBroadcastOnly = true;
-	// AyuGram: a cached copy of the "chat carousel" setting. It is checked
-	// on every scroll position change, and the settings live in a JSON
-	// file behind a lookup, so the cache is refreshed from the setting's
-	// change stream instead of being read per event.
-	bool _autoAdvanceEnabled = false;
 	mutable base::flat_map<
 		not_null<const HistoryItem*>,
 		quintptr> _accessibilityIdentities;

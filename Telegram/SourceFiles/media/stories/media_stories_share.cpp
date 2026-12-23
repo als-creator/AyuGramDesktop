@@ -90,8 +90,7 @@ namespace Media::Stories {
 			Fn<bool()> checkPaid,
 			TextWithTags &&comment,
 			Api::SendOptions options,
-			Data::ForwardOptions forwardOptions,
-			Data::GroupingOptions) {
+			Data::ForwardOptions forwardOptions) {
 		if (state->requests) {
 			return; // Share clicked already.
 		}

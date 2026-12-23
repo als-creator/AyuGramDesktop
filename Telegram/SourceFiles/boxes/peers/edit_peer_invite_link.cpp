@@ -1418,8 +1418,7 @@ object_ptr<Ui::BoxContent> ShareInviteLinkBox(
 			Fn<bool()> checkPaid,
 			TextWithTags &&comment,
 			Api::SendOptions options,
-			Data::ForwardOptions,
-			Data::GroupingOptions) {
+			Data::ForwardOptions) {
 		if (*sending || result.empty()) {
 			return;
 		}
