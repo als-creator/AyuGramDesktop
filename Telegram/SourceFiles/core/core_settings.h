@@ -14,6 +14,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_themes_embedded.h"
 #include "ui/chat/attach/attach_send_files_way.h"
 #include "base/flags.h"
+// data_peer_id.h needs MTPlong, so include its provider first.
+#include "mtproto/core_types.h"
+#include "data/data_peer_id.h"
 #include "emoji.h"
 
 enum class RectPart;
@@ -61,19 +64,6 @@ struct WindowPosition {
 [[nodiscard]] WindowPosition AdjustToScale(
 	WindowPosition position,
 	const QString &name);
-
-struct WindowColumns {
-	float64 dialogsWithChatWidthRatio = 0.;
-	float64 dialogsNoChatWidthRatio = 0.;
-	int thirdColumnWidth = 0;
-	int thirdSectionExtendedBy = -1;
-	bool tabbedSelectorSectionEnabled = false;
-	bool thirdSectionInfoEnabled = true;
-
-	friend inline constexpr bool operator==(
-		WindowColumns,
-		WindowColumns) = default;
-};
 
 struct WindowTitleContent {
 	bool hideChatName : 1 = false;
@@ -162,7 +152,7 @@ public:
 	}
 
 	[[nodiscard]] QByteArray serialize() const;
-	void addFromSerialized(const QByteArray &serialized, int writerVersion);
+	void addFromSerialized(const QByteArray &serialized);
 
 	[[nodiscard]] bool adaptiveForWide() const {
 		return _adaptiveForWide.current();
@@ -431,13 +421,6 @@ public:
 	[[nodiscard]] Ui::SendFilesWay sendFilesWay() const {
 		return _sendFilesWay;
 	}
-	[[nodiscard]] bool sendSilentByDefault() const {
-		return _sendSilentByDefault;
-	}
-	void setSendSilentByDefault(bool silent) {
-		_sendSilentByDefault = silent;
-	}
-
 	void setSendSubmitWay(Ui::InputSubmitSettings value) {
 		_sendSubmitWay = value;
 	}
@@ -683,11 +666,26 @@ public:
 	void setMainMenuAccountsShown(bool value) {
 		_mainMenuAccountsShown = value;
 	}
+	[[nodiscard]] bool tabbedSelectorSectionEnabled() const {
+		return _tabbedSelectorSectionEnabled;
+	}
 	void setTabbedSelectorSectionEnabled(bool enabled);
+	[[nodiscard]] bool thirdSectionInfoEnabled() const {
+		return _thirdSectionInfoEnabled;
+	}
 	void setThirdSectionInfoEnabled(bool enabled);
+	[[nodiscard]] rpl::producer<bool> thirdSectionInfoEnabledValue() const;
+	[[nodiscard]] int thirdSectionExtendedBy() const {
+		return _thirdSectionExtendedBy;
+	}
 	void setThirdSectionExtendedBy(int savedValue) {
 		_thirdSectionExtendedBy = savedValue;
 	}
+	[[nodiscard]] bool tabbedReplacedWithInfo() const {
+		return _tabbedReplacedWithInfo;
+	}
+	void setTabbedReplacedWithInfo(bool enabled);
+	[[nodiscard]] rpl::producer<bool> tabbedReplacedWithInfoValue() const;
 	void setFloatPlayerColumn(Window::Column column) {
 		_floatPlayerColumn = column;
 	}
@@ -708,10 +706,17 @@ public:
 		_recordVideoMessages = value;
 	}
 
-	void updateDialogsWidthRatio(float64 ratio);
+	void updateDialogsWidthRatio(float64 ratio, bool nochat);
+	[[nodiscard]] float64 dialogsWidthRatio(bool nochat) const;
+
+	[[nodiscard]] float64 dialogsWithChatWidthRatio() const;
+	[[nodiscard]] rpl::producer<float64> dialogsWithChatWidthRatioChanges() const;
+	[[nodiscard]] float64 dialogsNoChatWidthRatio() const;
+	[[nodiscard]] rpl::producer<float64> dialogsNoChatWidthRatioChanges() const;
+
 	void setThirdColumnWidth(int width);
-	[[nodiscard]] WindowColumns windowColumns() const;
-	void setWindowColumns(const WindowColumns &columns);
+	[[nodiscard]] int thirdColumnWidth() const;
+	[[nodiscard]] rpl::producer<int> thirdColumnWidthChanges() const;
 	void setNotifyFromAll(bool value) {
 		_notifyFromAll = value;
 	}
@@ -842,8 +847,12 @@ public:
 	[[nodiscard]] rpl::producer<QString> customDeviceModelChanges() const {
 		return _customDeviceModel.changes();
 	}
+	[[nodiscard]] rpl::producer<QString> customDeviceModelValue() const {
+		return _customDeviceModel.value();
+	}
 	[[nodiscard]] QString deviceModel() const;
 	[[nodiscard]] rpl::producer<QString> deviceModelChanges() const;
+	[[nodiscard]] rpl::producer<QString> deviceModelValue() const;
 
 	void setPlayerRepeatMode(Media::RepeatMode mode) {
 		_playerRepeatMode = mode;
@@ -1009,6 +1018,25 @@ public:
 	-> rpl::producer<Ui::ChatsFiltersTabsMode>;
 	void setChatFiltersTabsMode(Ui::ChatsFiltersTabsMode value);
 
+	// AyuGram: the built-in "News feed" tab of the chats list.
+	[[nodiscard]] bool chatListNewsFeed() const {
+		return _chatListNewsFeed.current();
+	}
+	[[nodiscard]] rpl::producer<bool> chatListNewsFeedChanges() const {
+		return _chatListNewsFeed.changes();
+	}
+	void setChatListNewsFeed(bool value);
+
+	// AyuGram: exclusions of the built-in "News feed" tab are stored
+	// per account, because peer ids are only meaningful within one account.
+	[[nodiscard]] std::vector<PeerId> newsFeedExcluded(
+		uint64 accountId) const;
+	void setNewsFeedExcluded(uint64 accountId, std::vector<PeerId> value);
+
+	// AyuGram: the main tab of the chats list can be chosen per account.
+	[[nodiscard]] int chatFiltersMainTab(uint64 accountId) const;
+	void setChatFiltersMainTab(uint64 accountId, int id);
+
 	[[nodiscard]] Media::VideoQuality videoQuality() const;
 	void setVideoQuality(Media::VideoQuality quality);
 
@@ -1120,7 +1148,6 @@ private:
 	crl::time _groupCallPushToTalkDelay = 20;
 	Window::Theme::AccentColors _themesAccentColors;
 	bool _lastSeenWarningSeen = false;
-	bool _sendSilentByDefault = false;
 	Ui::SendFilesWay _sendFilesWay = Ui::SendFilesWay();
 	rpl::variable<Ui::InputSubmitSettings> _sendSubmitWay
 		= Ui::InputSubmitSettings();
@@ -1155,6 +1182,7 @@ private:
 	Window::Column _floatPlayerColumn = Window::Column(); // per-window
 	RectPart _floatPlayerCorner = RectPart(); // per-window
 	bool _thirdSectionInfoEnabled = true; // per-window
+	rpl::event_stream<bool> _thirdSectionInfoEnabledValue; // per-window
 	int _thirdSectionExtendedBy = -1; // per-window
 	rpl::variable<float64> _dialogsWithChatWidthRatio; // per-window
 	rpl::variable<float64> _dialogsNoChatWidthRatio; // per-window
@@ -1176,11 +1204,11 @@ private:
 	rpl::variable<Media::OrderMode> _playerOrderMode;
 	bool _macWarnBeforeQuit = true;
 	std::vector<uint64> _accountsOrder;
-#ifdef Q_OS_MACOS
+#ifdef Q_OS_MAC
 	bool _hardwareAcceleratedVideo = true;
-#else // Q_OS_MACOS
+#else // Q_OS_MAC
 	bool _hardwareAcceleratedVideo = false;
-#endif // Q_OS_MACOS
+#endif // Q_OS_MAC
 	HistoryView::DoubleClickQuickAction _chatQuickAction
 		= HistoryView::DoubleClickQuickAction();
 	bool _translateButtonEnabled = false;
@@ -1206,12 +1234,20 @@ private:
 	rpl::variable<bool> _chatFiltersHorizontal = false;
 	rpl::variable<Ui::ChatsFiltersTabsMode> _chatFiltersTabsMode
 		= Ui::ChatsFiltersTabsMode::Default;
+	rpl::variable<bool> _chatListNewsFeed = true;
+	base::flat_map<uint64, std::vector<PeerId>> _newsFeedExcluded;
+	// AyuGram: the tab that was marked as the main one per account.
+	base::flat_map<uint64, int> _chatFiltersMainTab;
 	base::flat_map<QByteArray, QByteArray> _prefs;
+
+	bool _tabbedReplacedWithInfo = false; // per-window
+	rpl::event_stream<bool> _tabbedReplacedWithInfoValue; // per-window
 
 	rpl::event_stream<> _saveDelayed;
 	float64 _rememberedSongVolume = kDefaultVolume;
 	bool _rememberedSoundNotifyFromTray = false;
 	bool _rememberedFlashBounceNotifyFromTray = false;
+	bool _dialogsWidthSetToZeroWithoutChat = false;
 
 	bool _recordVideoMessages = false;
 

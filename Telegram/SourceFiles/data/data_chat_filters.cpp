@@ -8,22 +8,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat_filters.h"
 
 #include "api/api_text_entities.h"
-#include "apiwrap.h"
-#include "data/data_channel.h"
+#include "core/application.h"
+#include "core/core_settings.h"
+#include "history/history.h"
+#include "lang/lang_keys.h"
+#include "data/data_peer.h"
+#include "data/data_user.h"
 #include "data/data_chat.h"
+#include "data/data_channel.h"
+#include "data/data_session.h"
 #include "data/data_folder.h"
 #include "data/data_histories.h"
-#include "data/data_peer.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
 #include "dialogs/dialogs_main_list.h"
 #include "history/history.h"
-#include "history/history.h"
 #include "history/history_unread_things.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
-#include "ui/chat/more_chats_bar.h"
 #include "ui/ui_utility.h"
+#include "ui/chat/more_chats_bar.h"
+#include "main/main_session.h"
+#include "main/main_app_config.h"
+#include "apiwrap.h"
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -35,6 +38,31 @@ namespace {
 constexpr auto kRefreshSuggestedTimeout = 7200 * crl::time(1000);
 constexpr auto kLoadExceptionsAfter = 100;
 constexpr auto kLoadExceptionsPerRequest = 100;
+
+ChatFilter MakeNewsFeedFilter(not_null<Session*> owner) {
+	using Flag = ChatFilter::Flag;
+	const auto accountId = owner->session().userId().bare;
+	auto never = base::flat_set<not_null<History*>>();
+	for (const auto &peerId : Core::App().settings().newsFeedExcluded(
+			accountId)) {
+		const auto peer = owner->peerLoaded(peerId);
+		if (peer) {
+			never.emplace(owner->history(peerId));
+		}
+	}
+	return ChatFilter(
+		kNewsFeedFilterId,
+		ChatFilterTitle{
+			.text = TextWithEntities{ tr::ayu_NewsFeedTab(tr::now) },
+			.isStatic = true,
+		},
+		QString::fromUtf8("\xF0\x9F\x93\xA2"), // 📢
+		std::nullopt, // colorIndex
+		Flag::Channels,
+		{}, // always
+		{}, // pinned
+		std::move(never));
+}
 
 [[nodiscard]] crl::time RequestUpdatesEach(not_null<Session*> owner) {
 	const auto appConfig = &owner->session().appConfig();
@@ -406,10 +434,7 @@ ChatFilters::ChatFilters(not_null<Session*> owner)
 			if (_list.size() <= 1) {
 				return;
 			}
-			const auto it = ranges::find(
-				_list,
-				FilterId(0),
-				&ChatFilter::id);
+			const auto it = ranges::find(_list, FilterId(0), &ChatFilter::id);
 			if (it != end(_list)) {
 				_list.erase(it);
 				_listChanged.fire({});
@@ -525,9 +550,7 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 	auto changed = false;
 	for (const auto &filter : list) {
 		auto parsed = ChatFilter::FromTL(filter, _owner);
-		if (settings.hideAllChatsFolder()
-			&& parsed.id() == 0
-			&& list.size() > 1) {
+		if (settings.hideAllChatsFolder() && parsed.id() == 0 && list.size() > 1) {
 			continue;
 		}
 		const auto b = begin(_list) + position;
@@ -551,9 +574,15 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 		applyRemove(position);
 		changed = true;
 	}
-	if (!settings.hideAllChatsFolder()
-		&& !ranges::contains(begin(_list), end(_list), 0, &ChatFilter::id)) {
+	if (!settings.hideAllChatsFolder() && !ranges::contains(begin(_list), end(_list), 0, &ChatFilter::id)) {
 		_list.insert(begin(_list), ChatFilter());
+	}
+	// AyuGram: the built-in "News feed" tab is placed right after "All",
+	// or first when "All" is hidden.
+	if (Core::App().settings().chatListNewsFeed()
+		&& !ranges::contains(_list, kNewsFeedFilterId, &ChatFilter::id)) {
+		applyInsert(MakeNewsFeedFilter(_owner), std::min(1, int(_list.size())));
+		changed = true;
 	}
 	if (changed || !_loaded || _reloading) {
 		_loaded = true;
@@ -886,6 +915,10 @@ const ChatFilter &ChatFilters::applyUpdatedPinned(
 	Assert(i != end(_list));
 
 	const auto limit = _owner->pinnedChatsLimit(id);
+	// AyuGram: the news feed tab includes all broadcast channels by its own
+	// rule, so pinning a chat there must not add it to "always" - that would
+	// turn the tab into a regular folder.
+	const auto newsFeed = (id == kNewsFeedFilterId);
 	auto always = i->always();
 	auto pinned = std::vector<not_null<History*>>();
 	pinned.reserve(dialogs.size());
@@ -894,7 +927,9 @@ const ChatFilter &ChatFilters::applyUpdatedPinned(
 			if (always.contains(history)) {
 				pinned.push_back(history);
 			} else if (always.size() < limit) {
-				always.insert(history);
+				if (!newsFeed) {
+					always.insert(history);
+				}
 				pinned.push_back(history);
 			}
 		}
@@ -921,15 +956,39 @@ void ChatFilters::saveOrder(
 	api->request(_saveOrderRequestId).cancel();
 
 	auto ids = QVector<MTPint>();
-	ids.reserve(order.size());
+	ids.reserve(order.size() + 1);
+	// AyuGram: the built-in news feed tab is not a real folder, it is never
+	// sent to the server, but it stays in the local list.
+	auto cloud = QVector<MTPint>();
+	cloud.reserve(order.size());
+	auto hasNewsFeed = false;
 	for (const auto id : order) {
 		ids.push_back(MTP_int(id));
+		if (id == kNewsFeedFilterId) {
+			hasNewsFeed = true;
+		} else {
+			cloud.push_back(MTP_int(id));
+		}
 	}
-	const auto wrapped = MTP_vector<MTPint>(ids);
+	// Keep the news feed tab in the list even if the caller passed an order
+	// without it (e.g. the folders settings saving a new cloud folder).
+	if (!hasNewsFeed) {
+		const auto newsFeed = ranges::find(
+			_list,
+			kNewsFeedFilterId,
+			&ChatFilter::id);
+		if (newsFeed != end(_list)) {
+			ids.insert(
+				std::min(
+					int(newsFeed - begin(_list)),
+					int(ids.size())),
+				MTP_int(kNewsFeedFilterId));
+		}
+	}
 
-	apply(MTP_updateDialogFilterOrder(wrapped));
+	apply(MTP_updateDialogFilterOrder(MTP_vector<MTPint>(ids)));
 	_saveOrderRequestId = api->request(MTPmessages_UpdateDialogFiltersOrder(
-		wrapped
+		MTP_vector<MTPint>(cloud)
 	)).afterRequest(_saveOrderAfterId).send();
 }
 
@@ -946,20 +1005,45 @@ const std::vector<ChatFilter> &ChatFilters::list() const {
 	return _list;
 }
 
+FilterId ChatFilters::primaryId() const {
+	// AyuGram: the main tab may be any tab, including the news feed tab
+	// with its reserved negative id, so the check is "is in the list" and
+	// not "is greater than zero". A stored 0 means "not set": rather than
+	// the first folder, the news feed is the default main tab (it is the
+	// tab the app opens on out of the box), falling back to the first tab
+	// only while the news feed is hidden or missing.
+	const auto accountId = _owner->session().userId().bare;
+	const auto id = FilterId(Core::App().settings().chatFiltersMainTab(accountId));
+	if (id && ranges::contains(_list, id, &ChatFilter::id)) {
+		return id;
+	}
+	return ranges::contains(_list, kNewsFeedFilterId, &ChatFilter::id)
+		? kNewsFeedFilterId
+		: lookupId(0);
+}
+
+void ChatFilters::setPrimaryId(FilterId id) {
+	const auto accountId = _owner->session().userId().bare;
+	if (FilterId(Core::App().settings().chatFiltersMainTab(accountId)) == id) {
+		return;
+	}
+	Core::App().settings().setChatFiltersMainTab(accountId, id);
+	Core::App().saveSettings();
+}
+
 FilterId ChatFilters::defaultId() const {
-	return lookupId(0);
+	return primaryId();
 }
 
 FilterId ChatFilters::lookupId(int index) const {
+	// Expects(index >= 0 && index < _list.size());
 	if (!(index >= 0 && index < _list.size())) {
 		return FilterId(); // AyuGram: fix crash when using `hideAllChatsFolder`
 	}
 
 	const auto &settings = AyuSettings::getInstance();
 
-	if (_owner->session().user()->isPremium()
-		|| !_list.front().id()
-		|| settings.hideAllChatsFolder()) {
+	if (_owner->session().user()->isPremium() || !_list.front().id() || settings.hideAllChatsFolder()) {
 		return _list[index].id();
 	}
 	const auto i = ranges::find(_list, FilterId(0), &ChatFilter::id);
@@ -1205,6 +1289,55 @@ void ChatFilters::checkLoadMoreChatsLists() {
 	for (const auto &[id, entry] : _moreChatsData) {
 		loadMoreChatsList(id);
 	}
+}
+
+void ChatFilters::setNewsFeedEnabled(bool enabled) {
+	if (Core::App().settings().chatListNewsFeed() == enabled) {
+		return;
+	}
+	Core::App().settings().setChatListNewsFeed(enabled);
+	// AyuGram: the tab can be toggled from the tabs strip button, so the
+	// flag has to reach the settings file without waiting for a restart.
+	Core::App().saveSettings();
+	if (!enabled) {
+		remove(kNewsFeedFilterId);
+		// AyuGram: a hidden tab cannot stay the main one, otherwise the
+		// chat list would be opened on a tab that is not in the list. The
+		// stored value is checked directly, the tab is already gone from
+		// the list at this point.
+		const auto accountId = _owner->session().userId().bare;
+		if (Core::App().settings().chatFiltersMainTab(accountId)
+			== kNewsFeedFilterId) {
+			setPrimaryId(FilterId());
+		}
+		return;
+	}
+	if (!ranges::contains(_list, kNewsFeedFilterId, &ChatFilter::id)) {
+		applyInsert(MakeNewsFeedFilter(_owner), std::min(1, int(_list.size())));
+	}
+	_listChanged.fire({});
+}
+
+bool ChatFilters::newsFeedEnabled() const {
+	return ranges::contains(_list, kNewsFeedFilterId, &ChatFilter::id);
+}
+
+void ChatFilters::setNewsFeedFilter(ChatFilter filter) {
+	Expects(filter.id() == kNewsFeedFilterId);
+
+	auto excluded = std::vector<PeerId>();
+	excluded.reserve(filter.never().size());
+	for (const auto &history : filter.never()) {
+		excluded.push_back(history->peer->id);
+	}
+	Core::App().settings().setNewsFeedExcluded(
+		_owner->session().userId().bare,
+		std::move(excluded));
+	set(MakeNewsFeedFilter(_owner));
+}
+
+int ChatFilters::newsFeedOffset() const {
+	return ranges::contains(_list, kNewsFeedFilterId, &ChatFilter::id) ? 1 : 0;
 }
 
 bool CanRemoveFromChatFilter(

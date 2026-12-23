@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "calls/group/calls_group_common.h"
-#include "chat_helpers/spellchecker_locale_ids.h"
 #include "history/view/history_view_quick_action.h"
 #include "lang/lang_keys.h"
 #include "platform/platform_notifications_manager.h"
@@ -31,59 +30,6 @@ namespace {
 constexpr auto kInitialVideoQuality = 480; // Start with SD.
 constexpr auto kMinIvZoom = 25;
 constexpr auto kMaxIvZoom = 400;
-constexpr auto kLanguageCodesFormat = qint32(1);
-
-[[nodiscard]] QString SerializeLanguage(QLocale::Language language) {
-	return (language > QLocale::C)
-		? QLocale::languageToCode(language)
-		: QString();
-}
-
-[[nodiscard]] std::vector<LanguageId> DeserializeLanguages(
-		const QStringList &codes) {
-	auto result = std::vector<LanguageId>();
-	for (const auto &code : codes) {
-		const auto language = QLocale::codeToLanguage(code);
-		if (language <= QLocale::C) {
-			LOG(("Translate Settings: Skipping unknown language code: %1"
-				).arg(code));
-			continue;
-		}
-		const auto id = LanguageId{ language };
-		if (!ranges::contains(result, id)) {
-			result.push_back(id);
-		}
-	}
-	return result;
-}
-
-[[nodiscard]] std::vector<LanguageId> MigrateTranslationLanguages(
-		std::vector<LanguageId> &&list,
-		int scheme) {
-	auto result = std::vector<LanguageId>();
-	for (const auto &id : list) {
-		const auto raw = quint64(id.value);
-		const auto recovered = Spellchecker::RecoverLangIdFromSerialized(
-			raw,
-			scheme);
-		if (!recovered) {
-			LOG(("Translate Settings: Dropped unknown language id: %1"
-				).arg(raw));
-			continue;
-		}
-		if (recovered != int(id.value)) {
-			LOG(("Translate Settings: Migrated language id %1 -> %2"
-				).arg(int(id.value)).arg(recovered));
-		}
-		const auto language = LanguageId{ QLocale::Language(recovered) };
-		if (!ranges::contains(result, language)) {
-			result.push_back(language);
-		}
-	}
-	ranges::sort(result);
-	result.erase(std::unique(result.begin(), result.end()), result.end());
-	return result;
-}
 
 [[nodiscard]] int DefaultIvZoom() {
 	const auto exact = cScale() * 100 / cScreenScale();
@@ -257,13 +203,6 @@ QByteArray Settings::serialize() const {
 		begin(_noWarningExtensions),
 		end(_noWarningExtensions)
 	).join(' ');
-	const auto translateToCode = SerializeLanguage(
-		QLocale::Language(_translateToRaw.current()));
-	const auto skipTranslationLanguageCodes = ranges::views::all(
-		skipLanguages
-	) | ranges::views::transform([](LanguageId id) {
-		return SerializeLanguage(id.value);
-	}) | ranges::to<QStringList>;
 
 	auto size = Serialize::bytearraySize(themesAccentColors)
 		+ sizeof(qint32) // _adaptiveForWide
@@ -411,16 +350,17 @@ QByteArray Settings::serialize() const {
 		+ sizeof(qint32) // _mediaGridZoomStep
 		+ sizeof(qint32) // _pullToNextChannel
 		+ sizeof(qint32) // _chatFiltersTabsMode
-		+ sizeof(qint32)
-		+ sizeof(qint32)
-		+ ranges::accumulate(
-			skipTranslationLanguageCodes,
-			0,
-			[](int sum, const QString &code) {
-				return sum + Serialize::stringSize(code);
-			})
-		+ Serialize::stringSize(translateToCode)
-		+ sizeof(qint32); // _sendSilentByDefault
+		+ sizeof(qint32) // _chatListNewsFeed
+		+ sizeof(qint32) // newsFeedExcluded count
+		+ sizeof(qint32); // chatFiltersMainTab count
+	for (const auto &entry : _newsFeedExcluded) {
+		size += sizeof(quint64) // account id
+			+ sizeof(qint32) // peers count
+			+ sizeof(quint64) * entry.second.size();
+	}
+	// Per account: quint64 account id and qint32 value, see the stream below.
+	size += (sizeof(quint64) + sizeof(qint32))
+		* size_t(_chatFiltersMainTab.size());
 
 	auto result = QByteArray();
 	result.reserve(size);
@@ -431,8 +371,8 @@ QByteArray Settings::serialize() const {
 			<< themesAccentColors
 			<< qint32(_adaptiveForWide.current() ? 1 : 0)
 			<< qint32(_moderateModeEnabled ? 1 : 0)
-			<< qint32(base::SafeRound(_songVolume.current() * 1e6))
-			<< qint32(base::SafeRound(_videoVolume.current() * 1e6))
+			<< qint32(qRound(_songVolume.current() * 1e6))
+			<< qint32(qRound(_videoVolume.current() * 1e6))
 			<< qint32(_askDownloadPath ? 1 : 0)
 			<< _downloadPath.current()
 			<< _downloadPathBookmark
@@ -482,8 +422,7 @@ QByteArray Settings::serialize() const {
 			<< qint32(_floatPlayerCorner)
 			<< qint32(_thirdSectionInfoEnabled ? 1 : 0)
 			<< qint32(std::clamp(
-				int(base::SafeRound(
-					_dialogsWithChatWidthRatio.current() * 1000000)),
+				qRound(_dialogsWithChatWidthRatio.current() * 1000000),
 				0,
 				1000000))
 			<< qint32(_thirdColumnWidth.current())
@@ -570,8 +509,7 @@ QByteArray Settings::serialize() const {
 			<< noWarningExtensions
 			<< _customFontFamily
 			<< qint32(std::clamp(
-				int(base::SafeRound(
-					_dialogsNoChatWidthRatio.current() * 1000000)),
+				qRound(_dialogsNoChatWidthRatio.current() * 1000000),
 				0,
 				1000000))
 			<< qint32(_systemUnlockEnabled ? 1 : 0)
@@ -600,27 +538,32 @@ QByteArray Settings::serialize() const {
 		stream << qint32(_mediaGridZoomStep);
 		stream << qint32(_pullToNextChannel.current() ? 1 : 0);
 		stream << qint32(_chatFiltersTabsMode.current());
-
-		stream << kLanguageCodesFormat;
-		stream << qint32(skipTranslationLanguageCodes.size());
-		for (const auto &code : skipTranslationLanguageCodes) {
-			stream << code;
+		// AyuGram: the built-in "News feed" tab and its exclusions.
+		stream
+			<< qint32(_chatListNewsFeed.current() ? 1 : 0)
+			<< qint32(int(_newsFeedExcluded.size()));
+		for (const auto &entry : _newsFeedExcluded) {
+			stream << quint64(entry.first) << qint32(entry.second.size());
+			for (const auto &peer : entry.second) {
+				stream << quint64(peer.value);
+			}
 		}
-		stream << translateToCode << qint32(_sendSilentByDefault ? 1 : 0);
+		stream << qint32(int(_chatFiltersMainTab.size()));
+		for (const auto &entry : _chatFiltersMainTab) {
+			stream << quint64(entry.first) << qint32(entry.second);
+		}
 	}
 
 	Ensures(result.size() == size);
 	return result;
 }
 
-void Settings::addFromSerialized(
-		const QByteArray &serialized,
-		int writerVersion) {
+void Settings::addFromSerialized(const QByteArray &serialized) {
 	if (serialized.isEmpty()) {
 		return;
 	}
 
-	AyuSettings::load();
+    AyuSettings::load();
 
 	QDataStream stream(serialized);
 	stream.setVersion(QDataStream::Qt_5_1);
@@ -628,8 +571,8 @@ void Settings::addFromSerialized(
 	QByteArray themesAccentColors;
 	qint32 adaptiveForWide = _adaptiveForWide.current() ? 1 : 0;
 	qint32 moderateModeEnabled = _moderateModeEnabled ? 1 : 0;
-	qint32 songVolume = qint32(base::SafeRound(_songVolume.current() * 1e6));
-	qint32 videoVolume = qint32(base::SafeRound(_videoVolume.current() * 1e6));
+	qint32 songVolume = qint32(qRound(_songVolume.current() * 1e6));
+	qint32 videoVolume = qint32(qRound(_videoVolume.current() * 1e6));
 	qint32 askDownloadPath = _askDownloadPath ? 1 : 0;
 	QString downloadPath = _downloadPath.current();
 	QByteArray downloadPathBookmark = _downloadPathBookmark;
@@ -753,10 +696,6 @@ void Settings::addFromSerialized(
 		: 0;
 	qint32 usePlatformTranslation = _usePlatformTranslation ? 1 : 0;
 	qint32 systemTextReplace = _systemTextReplace.current() ? 1 : 0;
-	auto sendSilentByDefault = qint32(0);
-	qint32 languageCodesFormat = 0;
-	QStringList skipTranslationLanguageCodes;
-	QString translateToCode;
 
 	stream >> themesAccentColors;
 	if (!stream.atEnd()) {
@@ -788,9 +727,6 @@ void Settings::addFromSerialized(
 			for (auto i = 0; i != soundOverridesCount; ++i) {
 				QString key, value;
 				stream >> key >> value;
-				if (stream.status() != QDataStream::Ok) {
-					break;
-				}
 				soundOverrides.emplace(key, value);
 			}
 		}
@@ -814,9 +750,6 @@ void Settings::addFromSerialized(
 			for (auto i = 0; i != dictionariesEnabledCount; ++i) {
 				qint64 langId;
 				stream >> langId;
-				if (stream.status() != QDataStream::Ok) {
-					break;
-				}
 				dictionariesEnabled.emplace_back(langId);
 			}
 		}
@@ -941,9 +874,6 @@ void Settings::addFromSerialized(
 			for (auto i = 0; i != accountsOrderCount; ++i) {
 				quint64 sessionUniqueId;
 				stream >> sessionUniqueId;
-				if (stream.status() != QDataStream::Ok) {
-					break;
-				}
 				accountsOrder.emplace_back(sessionUniqueId);
 			}
 		}
@@ -973,9 +903,6 @@ void Settings::addFromSerialized(
 			for (auto i = 0; i != skipTranslationLanguagesCount; ++i) {
 				quint64 language;
 				stream >> language;
-				if (stream.status() != QDataStream::Ok) {
-					break;
-				}
 				skipTranslationLanguages.push_back({
 					QLocale::Language(language)
 				});
@@ -1015,10 +942,9 @@ void Settings::addFromSerialized(
 			for (auto i = 0; i != count; ++i) {
 				auto id = QString();
 				stream >> id;
-				if (stream.status() != QDataStream::Ok) {
-					break;
+				if (stream.status() == QDataStream::Ok) {
+					recentEmojiSkip.emplace(id);
 				}
-				recentEmojiSkip.emplace(id);
 			}
 		}
 	}
@@ -1126,13 +1052,11 @@ void Settings::addFromSerialized(
 		auto prefsCount = quint32();
 		stream >> prefsCount;
 		auto prefs = base::flat_map<QByteArray, QByteArray>();
+		prefs.reserve(prefsCount);
 		for (auto i = quint32(); i != prefsCount; ++i) {
 			auto key = QByteArray();
 			auto value = QByteArray();
 			stream >> key >> value;
-			if (stream.status() != QDataStream::Ok) {
-				break;
-			}
 			prefs.emplace(std::move(key), std::move(value));
 		}
 		if (stream.status() == QDataStream::Ok) {
@@ -1160,38 +1084,68 @@ void Settings::addFromSerialized(
 		stream >> chatFiltersTabsMode;
 	}
 	if (!stream.atEnd()) {
-		auto tail = stream.device()->readAll();
-		auto tailStream = QDataStream(&tail, QIODevice::ReadOnly);
-		tailStream.setVersion(QDataStream::Qt_5_1);
-		auto format = qint32();
-		tailStream >> format;
-		if (tailStream.status() == QDataStream::Ok
-			&& format == kLanguageCodesFormat) {
-			auto count = qint32();
-			tailStream >> count;
-			if (tailStream.status() == QDataStream::Ok
-				&& count >= 0
-				&& count < 10000) {
-				for (auto i = 0; i != count; ++i) {
-					auto code = QString();
-					tailStream >> code;
-					if (tailStream.status() != QDataStream::Ok) {
+		// AyuGram: news feed flag and exclusions, one entry per account.
+		qint32 chatListNewsFeed = 0;
+		qint32 newsFeedExcludedCount = 0;
+		stream
+			>> chatListNewsFeed
+			>> newsFeedExcludedCount;
+		constexpr auto kMaxAccounts = 64;
+		constexpr auto kMaxPeersPerAccount = 100000;
+		auto newsFeedExcluded = base::flat_map<uint64, std::vector<PeerId>>();
+		if (stream.status() == QDataStream::Ok
+			&& newsFeedExcludedCount >= 0
+			&& newsFeedExcludedCount <= kMaxAccounts) {
+			newsFeedExcluded.reserve(newsFeedExcludedCount);
+			for (auto i = 0; i != newsFeedExcludedCount; ++i) {
+				auto key = quint64();
+				auto peersCount = qint32();
+				stream >> key >> peersCount;
+				if (stream.status() != QDataStream::Ok
+					|| peersCount < 0
+					|| peersCount > kMaxPeersPerAccount) {
+					break;
+				}
+				auto peers = std::vector<PeerId>();
+				peers.reserve(peersCount);
+				for (auto j = 0; j != peersCount; ++j) {
+					auto value = quint64();
+					stream >> value;
+					if (stream.status() != QDataStream::Ok) {
 						break;
 					}
-					skipTranslationLanguageCodes.push_back(code);
+					peers.push_back(PeerId(PeerIdHelper(value)));
 				}
+				if (stream.status() != QDataStream::Ok) {
+					break;
+				}
+				newsFeedExcluded[key] = std::move(peers);
 			}
-			if (tailStream.status() == QDataStream::Ok
-				&& skipTranslationLanguageCodes.size() == count) {
-				tailStream >> translateToCode;
-				if (tailStream.status() == QDataStream::Ok) {
-					languageCodesFormat = format;
+		}
+		// AyuGram: the main tab of the chats list, one entry per account.
+		auto chatFiltersMainTab = base::flat_map<uint64, int>();
+		if (!stream.atEnd()) {
+			qint32 mainTabCount = 0;
+			stream >> mainTabCount;
+			if (stream.status() == QDataStream::Ok
+				&& mainTabCount >= 0
+				&& mainTabCount <= kMaxAccounts) {
+				chatFiltersMainTab.reserve(mainTabCount);
+				for (auto i = 0; i != mainTabCount; ++i) {
+					auto key = quint64();
+					auto value = qint32();
+					stream >> key >> value;
+					if (stream.status() != QDataStream::Ok) {
+						break;
+					}
+					chatFiltersMainTab[key] = value;
 				}
 			}
 		}
-		if (languageCodesFormat == kLanguageCodesFormat
-			&& !tailStream.atEnd()) {
-			tailStream >> sendSilentByDefault;
+		if (stream.status() == QDataStream::Ok) {
+			_chatListNewsFeed = (chatListNewsFeed == 1);
+			_newsFeedExcluded = std::move(newsFeedExcluded);
+			_chatFiltersMainTab = std::move(chatFiltersMainTab);
 		}
 	}
 	if (stream.status() != QDataStream::Ok) {
@@ -1286,35 +1240,7 @@ void Settings::addFromSerialized(
 			: speed;
 	}
 	_videoPipGeometry = (videoPipGeometry);
-	{
-		auto list = std::move(dictionariesEnabled);
-		const auto local = Spellchecker::LocalIdScheme();
-		auto scheme = Spellchecker::LangIdSchemeForAppVersion(writerVersion);
-		if (const auto stored = readPrefGeneric(
-				Spellchecker::kDictionariesIdSchemePref)) {
-			auto ok = false;
-			const auto parsed = stored->toInt(&ok);
-			if (ok && (parsed == 5 || parsed == 6)) {
-				scheme = parsed;
-			}
-		}
-		if (scheme != local) {
-			auto converted = std::vector<int>();
-			for (const auto id : list) {
-				const auto value = Spellchecker::ConvertLangId(
-					id,
-					scheme,
-					local);
-				if (!value || ranges::contains(converted, value)) {
-					continue;
-				}
-				converted.push_back(value);
-			}
-			list = std::move(converted);
-		}
-		writePref<int>(Spellchecker::kDictionariesIdSchemePref, local);
-		_dictionariesEnabled = std::move(list);
-	}
+	_dictionariesEnabled = std::move(dictionariesEnabled);
 	_autoDownloadDictionaries = (autoDownloadDictionaries == 1);
 	_mainMenuAccountsShown = (mainMenuAccountsShown == 1);
 	_tabbedSelectorSectionEnabled = (tabbedSelectorSectionEnabled == 1);
@@ -1433,40 +1359,11 @@ void Settings::addFromSerialized(
 				QLocale::Language(std::abs(legacySkipTranslationForLanguage))
 			});
 		}
-	}
-	if (languageCodesFormat == kLanguageCodesFormat) {
-		_skipTranslationLanguages = DeserializeLanguages(
-			skipTranslationLanguageCodes);
-	} else {
-		_skipTranslationLanguages = MigrateTranslationLanguages(
-			std::move(skipTranslationLanguages),
-			Spellchecker::LangIdSchemeForAppVersion(writerVersion));
+		_skipTranslationLanguages = std::move(skipTranslationLanguages);
 	}
 	_rememberedDeleteMessageOnlyForYou = (rememberedDeleteMessageOnlyForYou == 1);
 	_translateChatEnabled = (translateChatEnabled == 1);
-	if (languageCodesFormat == kLanguageCodesFormat) {
-		if (!translateToCode.isEmpty()) {
-			const auto language = QLocale::codeToLanguage(translateToCode);
-			if (language <= QLocale::C) {
-				LOG(("Translate Settings: Skipping unknown language code: %1"
-					).arg(translateToCode));
-				_translateToRaw = 0;
-			} else {
-				_translateToRaw = int(language);
-			}
-		} else {
-			_translateToRaw = 0;
-		}
-	} else {
-		const auto recovered = Spellchecker::RecoverLangIdFromSerialized(
-			translateToRaw,
-			Spellchecker::LangIdSchemeForAppVersion(writerVersion));
-		if (translateToRaw && !recovered) {
-			LOG(("Translate Settings: Dropped unknown target language: %1"
-				).arg(translateToRaw));
-		}
-		_translateToRaw = recovered;
-	}
+	_translateToRaw = int(QLocale::Language(translateToRaw));
 	_windowTitleContent = WindowTitleContent{
 		.hideChatName = (hideChatName == 1),
 		.hideAccountName = (hideAccountName == 1),
@@ -1503,7 +1400,6 @@ void Settings::addFromSerialized(
 	_chatFiltersHorizontal = (chatFiltersHorizontal == 1);
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction(quickDialogAction);
 	_notificationsVolume = notificationsVolume;
-	_sendSilentByDefault = (sendSilentByDefault == 1);
 }
 
 void Settings::clearPref(std::string_view key) {
@@ -1548,51 +1444,6 @@ void Settings::writePrefImpl<bool>(std::string_view key, bool value) {
 	writePrefGeneric(key, value ? "\x1"_q : QByteArray());
 }
 
-template <>
-std::optional<int> Settings::readPrefImpl<int>(std::string_view key) {
-	if (const auto data = readPrefGeneric(key)) {
-		auto ok = false;
-		if (const auto result = data->toInt(&ok); ok) {
-			return result;
-		}
-	}
-	return {};
-}
-
-template <>
-void Settings::writePrefImpl<int>(std::string_view key, int value) {
-	writePrefGeneric(key, QByteArray::number(value));
-}
-
-template <>
-std::optional<quint64> Settings::readPrefImpl<quint64>(std::string_view key) {
-	if (const auto data = readPrefGeneric(key)) {
-		auto ok = false;
-		if (const auto result = data->toULongLong(&ok); ok) {
-			return result;
-		}
-	}
-	return {};
-}
-
-template <>
-void Settings::writePrefImpl<quint64>(std::string_view key, quint64 value) {
-	writePrefGeneric(key, QByteArray::number(value));
-}
-
-template <>
-std::optional<QByteArray> Settings::readPrefImpl<QByteArray>(
-		std::string_view key) {
-	return readPrefGeneric(key);
-}
-
-template <>
-void Settings::writePrefImpl<QByteArray>(
-		std::string_view key,
-		QByteArray value) {
-	writePrefGeneric(key, value);
-}
-
 QString Settings::getSoundPath(const QString &key) const {
 	auto it = _soundOverrides.find(key);
 	if (it != _soundOverrides.end()) {
@@ -1604,22 +1455,79 @@ QString Settings::getSoundPath(const QString &key) const {
 void Settings::setTabbedSelectorSectionEnabled(bool enabled) {
 	_tabbedSelectorSectionEnabled = enabled;
 	if (enabled) {
-		_thirdSectionInfoEnabled = false;
+		setThirdSectionInfoEnabled(false);
 	}
+	setTabbedReplacedWithInfo(false);
+}
+
+rpl::producer<bool> Settings::tabbedReplacedWithInfoValue() const {
+	return _tabbedReplacedWithInfoValue.events_starting_with(
+		tabbedReplacedWithInfo());
 }
 
 void Settings::setThirdSectionInfoEnabled(bool enabled) {
-	_thirdSectionInfoEnabled = enabled;
-	if (enabled) {
-		_tabbedSelectorSectionEnabled = false;
+	if (_thirdSectionInfoEnabled != enabled) {
+		_thirdSectionInfoEnabled = enabled;
+		if (enabled) {
+			setTabbedSelectorSectionEnabled(false);
+		}
+		setTabbedReplacedWithInfo(false);
+		_thirdSectionInfoEnabledValue.fire_copy(enabled);
 	}
 }
 
-void Settings::updateDialogsWidthRatio(float64 ratio) {
-	if (_dialogsWithChatWidthRatio.current() != ratio) {
+rpl::producer<bool> Settings::thirdSectionInfoEnabledValue() const {
+	return _thirdSectionInfoEnabledValue.events_starting_with(
+		thirdSectionInfoEnabled());
+}
+
+void Settings::setTabbedReplacedWithInfo(bool enabled) {
+	if (_tabbedReplacedWithInfo != enabled) {
+		_tabbedReplacedWithInfo = enabled;
+		_tabbedReplacedWithInfoValue.fire_copy(enabled);
+	}
+}
+
+void Settings::updateDialogsWidthRatio(float64 ratio, bool nochat) {
+	const auto changeWithChat = !nochat
+		|| (dialogsWithChatWidthRatio() > 0)
+		|| _dialogsWidthSetToZeroWithoutChat;
+	const auto changedWithChat = changeWithChat
+		&& (dialogsWithChatWidthRatio() != ratio);
+
+	const auto changeNoChat = nochat
+		|| (dialogsWithChatWidthRatio() != ratio);
+	const auto changedNoChat = changeNoChat
+		&& (dialogsNoChatWidthRatio() != ratio);
+
+	if (changedWithChat) {
+		_dialogsWidthSetToZeroWithoutChat = nochat && !(ratio > 0);
 		_dialogsWithChatWidthRatio = ratio;
+	}
+	if (changedNoChat) {
 		_dialogsNoChatWidthRatio = ratio;
 	}
+}
+
+float64 Settings::dialogsWidthRatio(bool nochat) const {
+	const auto withchat = dialogsWithChatWidthRatio();
+	return (!nochat || withchat > 0) ? withchat : dialogsNoChatWidthRatio();
+}
+
+float64 Settings::dialogsWithChatWidthRatio() const {
+	return _dialogsWithChatWidthRatio.current();
+}
+
+rpl::producer<float64> Settings::dialogsWithChatWidthRatioChanges() const {
+	return _dialogsWithChatWidthRatio.changes();
+}
+
+float64 Settings::dialogsNoChatWidthRatio() const {
+	return _dialogsNoChatWidthRatio.current();
+}
+
+rpl::producer<float64> Settings::dialogsNoChatWidthRatioChanges() const {
+	return _dialogsNoChatWidthRatio.changes();
 }
 
 void Settings::setThirdColumnWidth(int width) {
@@ -1637,24 +1545,18 @@ rpl::producer<QString> Settings::deviceModelChanges() const {
 	});
 }
 
-WindowColumns Settings::windowColumns() const {
-	return {
-		.dialogsWithChatWidthRatio = _dialogsWithChatWidthRatio.current(),
-		.dialogsNoChatWidthRatio = _dialogsNoChatWidthRatio.current(),
-		.thirdColumnWidth = _thirdColumnWidth.current(),
-		.thirdSectionExtendedBy = _thirdSectionExtendedBy,
-		.tabbedSelectorSectionEnabled = _tabbedSelectorSectionEnabled,
-		.thirdSectionInfoEnabled = _thirdSectionInfoEnabled,
-	};
+rpl::producer<QString> Settings::deviceModelValue() const {
+	return customDeviceModelValue() | rpl::map([=] {
+		return deviceModel();
+	});
 }
 
-void Settings::setWindowColumns(const WindowColumns &columns) {
-	_dialogsWithChatWidthRatio = columns.dialogsWithChatWidthRatio;
-	_dialogsNoChatWidthRatio = columns.dialogsNoChatWidthRatio;
-	_thirdColumnWidth = columns.thirdColumnWidth;
-	_thirdSectionExtendedBy = columns.thirdSectionExtendedBy;
-	_tabbedSelectorSectionEnabled = columns.tabbedSelectorSectionEnabled;
-	_thirdSectionInfoEnabled = columns.thirdSectionInfoEnabled;
+int Settings::thirdColumnWidth() const {
+	return _thirdColumnWidth.current();
+}
+
+rpl::producer<int> Settings::thirdColumnWidthChanges() const {
+	return _thirdColumnWidth.changes();
 }
 
 const std::vector<RecentEmoji> &Settings::recentEmoji() const {
@@ -1897,7 +1799,6 @@ void Settings::resetOnLastLogout() {
 	_lastSeenWarningSeen = false;
 	_sendFilesWay = Ui::SendFilesWay();
 	//_sendSubmitWay = Ui::InputSubmitSettings::Enter;
-	_sendSilentByDefault = false;
 	_soundOverrides = {};
 
 	_noWarningExtensions.clear();
@@ -1926,6 +1827,7 @@ void Settings::resetOnLastLogout() {
 	_dialogsNoChatWidthRatio = DefaultDialogsWidthRatio(); // per-window
 	_thirdColumnWidth = kDefaultThirdColumnWidth; // p-w
 	_notifyFromAll = true;
+	_tabbedReplacedWithInfo = false; // per-window
 	_hiddenGroupCallTooltips = 0;
 	_storiesClickTooltipHidden = false;
 	_ttlVoiceClickTooltipHidden = false;
@@ -1939,6 +1841,9 @@ void Settings::resetOnLastLogout() {
 	_videoQuality = {};
 	_chatFiltersHorizontal = false;
 	_chatFiltersTabsMode = Ui::ChatsFiltersTabsMode::Default;
+	_chatListNewsFeed = true;
+	_newsFeedExcluded.clear();
+	_chatFiltersMainTab.clear();
 	_pullToNextChannel = true;
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction::Disabled;
 	_notificationsVolume = 100;
@@ -2162,6 +2067,46 @@ auto Settings::chatFiltersTabsModeValue() const
 
 void Settings::setChatFiltersTabsMode(Ui::ChatsFiltersTabsMode value) {
 	_chatFiltersTabsMode = value;
+}
+
+void Settings::setChatListNewsFeed(bool value) {
+	_chatListNewsFeed = value;
+}
+
+std::vector<PeerId> Settings::newsFeedExcluded(uint64 accountId) const {
+	const auto i = _newsFeedExcluded.find(accountId);
+	return (i == end(_newsFeedExcluded))
+		? std::vector<PeerId>()
+		: i->second;
+}
+
+void Settings::setNewsFeedExcluded(
+		uint64 accountId,
+		std::vector<PeerId> value) {
+	if (value.empty()) {
+		_newsFeedExcluded.remove(accountId);
+	} else {
+		_newsFeedExcluded[accountId] = std::move(value);
+	}
+	_saveDelayed.fire({});
+}
+
+int Settings::chatFiltersMainTab(uint64 accountId) const {
+	const auto i = _chatFiltersMainTab.find(accountId);
+	return (i == end(_chatFiltersMainTab)) ? 0 : i->second;
+}
+
+void Settings::setChatFiltersMainTab(uint64 accountId, int id) {
+	if (id == 0) {
+		if (_chatFiltersMainTab.remove(accountId)) {
+			_saveDelayed.fire({});
+		}
+		return;
+	}
+	if (_chatFiltersMainTab[accountId] != id) {
+		_chatFiltersMainTab[accountId] = id;
+		_saveDelayed.fire({});
+	}
 }
 
 Dialogs::Ui::QuickDialogAction Settings::quickDialogAction() const {
