@@ -918,6 +918,13 @@ public:
 	void setSkipTranslationLanguages(std::vector<LanguageId> languages);
 	[[nodiscard]] std::vector<LanguageId> skipTranslationLanguages() const;
 	[[nodiscard]] auto skipTranslationLanguagesValue() const
+
+	[[nodiscard]] bool sendSilentByDefault() const {
+		return _sendSilentByDefault;
+	}
+	void setSendSilentByDefault(bool silent) {
+		_sendSilentByDefault = silent;
+	}
 		-> rpl::producer<std::vector<LanguageId>>;
 
 	void setRememberedDeleteMessageOnlyForYou(bool value);
@@ -1217,6 +1224,7 @@ private:
 	rpl::variable<int> _translateToRaw = 0;
 	rpl::variable<std::vector<LanguageId>> _skipTranslationLanguages;
 	rpl::event_stream<> _skipTranslationLanguagesChanges;
+	bool _sendSilentByDefault = false;
 	bool _rememberedDeleteMessageOnlyForYou = false;
 	WindowPosition _mediaViewPosition = { .maximized = 2 };
 	rpl::variable<bool> _ignoreBatterySaving = false;
