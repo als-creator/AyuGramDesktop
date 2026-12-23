@@ -3398,6 +3398,30 @@ void SessionController::updateColumnLayout() const {
 	content()->updateColumnLayout();
 }
 
+
+void SessionController::showPrimaryChatsFilter() {
+	// AyuGram: вернуться на вкладку, помеченную как основная.
+	if (!isPrimary()
+		|| !session().data().chatsFilters().loaded()) {
+		return;
+	}
+	const auto primaryId = session().data().chatsFilters().primaryId();
+	if (activeChatsFilterCurrent() != primaryId) {
+		setActiveChatsFilter(
+			primaryId,
+			{ anim::type::normal, anim::activation::background });
+	}
+}
+
+void SessionController::showForumAsMessages(not_null<PeerData*> peer) {
+	if (const auto forum = peer->forum()) {
+		if (!peer->viewForumAsMessages()) {
+			peer->owner().saveViewAsMessages(forum, true);
+		}
+	}
+	showPeerHistory(peer->id);
+}
+
 void SessionController::showPeerHistory(
 		PeerId peerId,
 		const SectionShow &params,
