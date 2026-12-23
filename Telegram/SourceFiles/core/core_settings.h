@@ -918,6 +918,7 @@ public:
 	void setSkipTranslationLanguages(std::vector<LanguageId> languages);
 	[[nodiscard]] std::vector<LanguageId> skipTranslationLanguages() const;
 	[[nodiscard]] auto skipTranslationLanguagesValue() const
+		-> rpl::producer<std::vector<LanguageId>>;
 
 	[[nodiscard]] bool sendSilentByDefault() const {
 		return _sendSilentByDefault;
@@ -925,7 +926,6 @@ public:
 	void setSendSilentByDefault(bool silent) {
 		_sendSilentByDefault = silent;
 	}
-		-> rpl::producer<std::vector<LanguageId>>;
 
 	void setRememberedDeleteMessageOnlyForYou(bool value);
 	[[nodiscard]] bool rememberedDeleteMessageOnlyForYou() const;
