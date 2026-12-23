@@ -26,7 +26,7 @@ on:
 
 concurrency:
   group: ayugram-appimage-dev
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
