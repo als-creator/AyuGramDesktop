@@ -65,6 +65,19 @@ struct WindowPosition {
 	WindowPosition position,
 	const QString &name);
 
+struct WindowColumns {
+	float64 dialogsWithChatWidthRatio = 0.;
+	float64 dialogsNoChatWidthRatio = 0.;
+	int thirdColumnWidth = 0;
+	int thirdSectionExtendedBy = -1;
+	bool tabbedSelectorSectionEnabled = false;
+	bool thirdSectionInfoEnabled = true;
+
+	friend inline constexpr bool operator==(
+		WindowColumns,
+		WindowColumns) = default;
+};
+
 struct WindowTitleContent {
 	bool hideChatName : 1 = false;
 	bool hideAccountName : 1 = false;
@@ -716,6 +729,25 @@ public:
 
 	void setThirdColumnWidth(int width);
 	[[nodiscard]] int thirdColumnWidth() const;
+
+	[[nodiscard]] WindowColumns windowColumns() const {
+		return WindowColumns{
+			.dialogsWithChatWidthRatio = dialogsWithChatWidthRatio(),
+			.dialogsNoChatWidthRatio = dialogsNoChatWidthRatio(),
+			.thirdColumnWidth = thirdColumnWidth(),
+			.thirdSectionExtendedBy = thirdSectionExtendedBy(),
+			.tabbedSelectorSectionEnabled = tabbedSelectorSectionEnabled(),
+			.thirdSectionInfoEnabled = thirdSectionInfoEnabled(),
+		};
+	}
+	void setWindowColumns(const WindowColumns &columns) {
+		updateDialogsWidthRatio(columns.dialogsWithChatWidthRatio, false);
+		updateDialogsWidthRatio(columns.dialogsNoChatWidthRatio, true);
+		setThirdColumnWidth(columns.thirdColumnWidth);
+		setThirdSectionExtendedBy(columns.thirdSectionExtendedBy);
+		setTabbedSelectorSectionEnabled(columns.tabbedSelectorSectionEnabled);
+		setThirdSectionInfoEnabled(columns.thirdSectionInfoEnabled);
+	}
 	[[nodiscard]] rpl::producer<int> thirdColumnWidthChanges() const;
 	void setNotifyFromAll(bool value) {
 		_notifyFromAll = value;
