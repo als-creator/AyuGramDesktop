@@ -735,6 +735,9 @@ void BuildSystemIntegrationSection(SectionBuilder &builder) {
 				} else {
 					cSetStartMinimized(checked);
 					Local::writeSettings();
+					if (cAutoStart()) {
+						Platform::AutostartToggle(true, nullptr);
+					}
 				}
 			}, minimized->lifetime());
 
@@ -1894,6 +1897,9 @@ void SetupSystemIntegrationContent(
 			} else {
 				cSetStartMinimized(checked);
 				Local::writeSettings();
+				if (cAutoStart()) {
+					Platform::AutostartToggle(true, nullptr);
+				}
 			}
 		}, minimized->lifetime());
 

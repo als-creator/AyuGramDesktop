@@ -17,8 +17,7 @@ inline void IgnoreApplicationActivationRightNow() {
 inline void WriteCrashDumpDetails() {
 }
 
-inline void AutostartRequestStateFromSystem(Fn<void(bool)> callback) {
-}
+void AutostartRequestStateFromSystem(Fn<void(bool)> callback);
 
 inline bool PreventsQuit(Core::QuitReason reason) {
 	return false;

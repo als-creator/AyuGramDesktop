@@ -620,6 +620,18 @@ bool AutostartSupported() {
 	return true;
 }
 
+void AutostartRequestStateFromSystem(Fn<void(bool)> callback) {
+	if (!callback) {
+		return;
+	}
+	const auto autostart = QStandardPaths::writableLocation(
+		QStandardPaths::GenericConfigLocation) + u"/autostart/"_q;
+	const auto desktop = autostart
+		+ QGuiApplication::desktopFileName()
+		+ u".desktop"_q;
+	callback(QFile::exists(desktop));
+}
+
 void AutostartToggle(bool enabled, Fn<void(bool)> done) {
 	if (KSandbox::isFlatpak()) {
 		PortalAutostart(enabled, done);
@@ -638,9 +650,13 @@ void AutostartToggle(bool enabled, Fn<void(bool)> done) {
 					+ u".desktop"_q);
 		}
 
+		auto args = QStringList{ u"-autostart"_q };
+		if (cStartMinimized()) {
+			args.push_back(u"-startintray"_q);
+		}
 		return GenerateDesktopFile(
 			autostart,
-			{ u"-autostart"_q },
+			args,
 			true,
 			!done);
 	}();
