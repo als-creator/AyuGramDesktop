@@ -1120,6 +1120,12 @@ void AyuSettings::setChatListCompact(bool val) {
 	save();
 }
 
+void AyuSettings::setAdaptiveChatWidth(bool val) {
+	if (_adaptiveChatWidth.current() == val) return;
+	_adaptiveChatWidth = val;
+	save();
+}
+
 void AyuSettings::setChatListCompactTopics(bool val) {
 	if (_chatListCompactTopics.current() == val) return;
 	_chatListCompactTopics = val;
@@ -1256,6 +1262,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"stickerSize", s._stickerSize.current()},
 		{"streamerMode", s._streamerMode.current()},
 		{"chatListCompact", s._chatListCompact.current()},
+		{"adaptiveChatWidth", s._adaptiveChatWidth.current()},
 		{"chatListCompactTopics", s._chatListCompactTopics.current()},
 		{"chatListNoNestedTopics", s._chatListNoNestedTopics.current()},
 		{"forwardMode", s._forwardMode.current()},
@@ -1374,6 +1381,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._stickerSize = j.value("stickerSize", defaults._stickerSize.current());
 	s._streamerMode = j.value("streamerMode", defaults._streamerMode.current());
 	s._chatListCompact = j.value("chatListCompact", defaults._chatListCompact.current());
+	s._adaptiveChatWidth = j.value("adaptiveChatWidth", defaults._adaptiveChatWidth.current());
 	s._chatListCompactTopics = j.value("chatListCompactTopics", defaults._chatListCompactTopics.current());
 	s._chatListNoNestedTopics = j.value("chatListNoNestedTopics", defaults._chatListNoNestedTopics.current());
 	s._forwardMode = j.value("forwardMode", defaults._forwardMode.current());

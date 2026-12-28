@@ -9017,6 +9017,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_ImproveLinkPreviews" = "Improve Link Previews";
 "ayu_ShowOnlyAddedEmojisAndStickers" = "Show Only Added Emojis & Stickers";
 "ayu_ChatListCompact" = "Compact chat list";
+
+"ayu_AdaptiveChatWide" = "Adaptive message width";
 "ayu_ChatListCompactTopics" = "Compact nested chats";
 "ayu_ChatListNoNestedTopics" = "Unified chat";
 "ayu_NewsFeedTab" = "News feed";

@@ -477,6 +477,7 @@
 	"ImportMergeSuccess_many": "Импортировано %1$d сообщений.",
 	"ImportMergeSuccess_other": "Импортировано %1$d сообщений.",
 	"ChatListCompact": "Компактный список чатов",
+	"AdaptiveChatWide": "Адаптивная ширина сообщений",
 	"ChatListCompactTopics": "Компактные вложенные чаты",
 	"ChatListNoNestedTopics": "Единый чат",
 	"NewsFeedTab": "Новостные каналы",

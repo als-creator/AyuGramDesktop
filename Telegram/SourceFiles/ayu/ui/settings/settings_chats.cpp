@@ -52,6 +52,13 @@ void BuildChatsList(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	});
 
 	ayu.addSettingToggle({
+		.id = u"ayu/adaptiveChatWidth"_q,
+		.title = tr::ayu_AdaptiveChatWide(),
+		.getter = &AyuSettings::adaptiveChatWidth,
+		.setter = &AyuSettings::setAdaptiveChatWidth,
+	});
+
+	ayu.addSettingToggle({
 		.id = u"ayu/chatListCompactTopics"_q,
 		.title = tr::ayu_ChatListCompactTopics(),
 		.getter = &AyuSettings::chatListCompactTopics,

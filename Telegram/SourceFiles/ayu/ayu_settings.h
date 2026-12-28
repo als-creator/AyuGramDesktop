@@ -359,6 +359,8 @@ public:
 	[[nodiscard]] bool singleCornerRadius() const { return _singleCornerRadius.current(); }
 	[[nodiscard]] bool streamerMode() const { return _streamerMode.current(); }
 	[[nodiscard]] bool chatListCompact() const { return _chatListCompact.current(); }
+
+	[[nodiscard]] bool adaptiveChatWidth() const { return _adaptiveChatWidth.current(); }
 	[[nodiscard]] bool chatListCompactTopics() const { return _chatListCompactTopics.current(); }
 	[[nodiscard]] bool chatListNoNestedTopics() const { return _chatListNoNestedTopics.current(); }
 	[[nodiscard]] int forwardMode() const { return _forwardMode.current(); }
@@ -455,6 +457,7 @@ public:
 	void setSingleCornerRadius(bool val);
 	void setStreamerMode(bool val);
 	void setChatListCompact(bool val);
+	void setAdaptiveChatWidth(bool val);
 	void setChatListCompactTopics(bool val);
 	void setChatListNoNestedTopics(bool val);
 	void setForwardMode(int val);
@@ -656,6 +659,8 @@ public:
 	[[nodiscard]] rpl::producer<bool> streamerModeChanges() const { return _streamerMode.changes(); }
 	[[nodiscard]] rpl::producer<bool> chatListCompactValue() const { return _chatListCompact.value(); }
 	[[nodiscard]] rpl::producer<bool> chatListCompactChanges() const { return _chatListCompact.changes(); }
+	[[nodiscard]] rpl::producer<bool> adaptiveChatWidthValue() const { return _adaptiveChatWidth.value(); }
+	[[nodiscard]] rpl::producer<bool> adaptiveChatWidthChanges() const { return _adaptiveChatWidth.changes(); }
 	[[nodiscard]] rpl::producer<bool> chatListCompactTopicsValue() const { return _chatListCompactTopics.value(); }
 	[[nodiscard]] rpl::producer<bool> chatListCompactTopicsChanges() const { return _chatListCompactTopics.changes(); }
 	[[nodiscard]] rpl::producer<bool> chatListNoNestedTopicsValue() const { return _chatListNoNestedTopics.value(); }
@@ -767,6 +772,7 @@ private:
 	std::map<QString, std::vector<QString>> _localFolders;
 	rpl::variable<bool> _streamerMode = false;
 	rpl::variable<bool> _chatListCompact = false;
+	rpl::variable<bool> _adaptiveChatWidth = false;
 	rpl::variable<bool> _chatListCompactTopics = false;
 	rpl::variable<bool> _chatListNoNestedTopics = false;
 	rpl::variable<int> _forwardMode = 0;
